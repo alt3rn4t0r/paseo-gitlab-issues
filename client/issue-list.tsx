@@ -1,20 +1,25 @@
 import {
   openExternalUrl,
   useRpc,
+  useSettings,
   type PluginComposer,
   type PluginHostProps,
 } from "@getpaseo/plugin/client";
 import { copyText, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   ATTACHMENT_SOURCE_ID,
+  gitlabSettings,
   listIssuesRpc,
   type Issue,
   type IssueState,
   type Scope,
 } from "../shared/gitlab";
+import { LoginForm } from "./login-form";
+
+const GLAB_INSTALL_URL = "https://gitlab.com/gitlab-org/cli#installation";
 
 type Theme = PluginHostProps["theme"];
 
@@ -63,6 +68,17 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
     staleTime: 30_000,
   });
 
+  const queryClient = useQueryClient();
+  const settings = useSettings(gitlabSettings);
+
+  async function afterLogin({ host }: { host: string }) {
+    // The screen lists issues on the configured host; remember the one the user logged in to.
+    if (!directory && settings.status === "ready" && settings.values.host !== host) {
+      await settings.save({ ...settings.values, host }, settings.revision);
+    }
+    await queryClient.invalidateQueries({ queryKey: ["gitlab-issues"] });
+  }
+
   const styles = useMemo(() => createStyles(theme, layout.compact), [theme, layout.compact]);
   const scopes = directory ? SCOPES : SCOPES.filter((option) => option.value !== "all");
 
@@ -81,11 +97,12 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
     toast.show("Link copied");
   }
 
-  const header = issues.data
-    ? issues.data.project
-      ? `${issues.data.project} on ${issues.data.host}`
-      : `My issues on ${issues.data.host}`
-    : null;
+  const header =
+    issues.data?.status === "ok"
+      ? issues.data.project
+        ? `${issues.data.project} on ${issues.data.host}`
+        : `My issues on ${issues.data.host}`
+      : null;
 
   return (
     <View style={styles.root}>
@@ -124,6 +141,37 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
       ) : issues.isError ? (
         <View style={styles.center}>
           <Text style={styles.error}>{errorMessage(issues.error)}</Text>
+        </View>
+      ) : issues.data.status === "needs_login" ? (
+        <ScrollView contentContainerStyle={styles.list}>
+          <LoginForm
+            theme={theme}
+            host={issues.data.host}
+            hostEditable={!directory}
+            reason={
+              directory
+                ? `This workspace's project is on ${issues.data.host}. Log in to see its issues.`
+                : `Log in to see your issues. You can change the host.`
+            }
+            onLoggedIn={afterLogin}
+          />
+        </ScrollView>
+      ) : issues.data.status === "glab_missing" ? (
+        <View style={styles.center}>
+          <Text style={styles.error}>{issues.data.message}</Text>
+          <Text style={styles.muted}>
+            This plugin uses the GitLab CLI. Install it on the daemon machine, or set its path in
+            the plugin settings.
+          </Text>
+          <Chip
+            theme={theme}
+            label="GitLab CLI installation"
+            onPress={() => void openExternalUrl(GLAB_INSTALL_URL)}
+          />
+        </View>
+      ) : issues.data.status === "error" ? (
+        <View style={styles.center}>
+          <Text style={styles.error}>{issues.data.message}</Text>
         </View>
       ) : issues.data.issues.length === 0 ? (
         <View style={styles.center}>
@@ -168,7 +216,11 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
                     disabled={!composer}
                     onPress={() => void send(issue)}
                   />
-                  <Chip theme={theme} label="Open" onPress={() => void openExternalUrl(issue.webUrl)} />
+                  <Chip
+                    theme={theme}
+                    label="Open"
+                    onPress={() => void openExternalUrl(issue.webUrl)}
+                  />
                   <Chip theme={theme} label="Copy link" onPress={() => void copy(issue)} />
                 </View>
               </View>
@@ -291,6 +343,12 @@ function createStyles(theme: Theme, compact: boolean) {
     error: { color: theme.colors.statusDanger, textAlign: "center" as const },
     description: { paddingVertical: 4 },
     actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6 },
-    center: { flex: 1, alignItems: "center" as const, justifyContent: "center" as const, padding: pad },
+    center: {
+      flex: 1,
+      alignItems: "center" as const,
+      justifyContent: "center" as const,
+      padding: pad,
+      gap: 8,
+    },
   };
 }

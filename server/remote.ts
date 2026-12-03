@@ -2,6 +2,15 @@
 /** Pure parsing helpers. Only Node built-ins, so tests can load this file directly. */
 import { URL } from "node:url";
 
+/** `https://GitLab.example.com/` -> `gitlab.example.com`. Keeps a port. */
+export function normalizeHost(value: string): string {
+  return value
+    .trim()
+    .replace(/^[a-z]+:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .toLowerCase();
+}
+
 export interface GitLabRemote {
   /** Host passed to `glab api --hostname`. */
   host: string;

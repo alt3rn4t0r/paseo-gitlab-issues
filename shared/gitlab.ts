@@ -52,11 +52,39 @@ export const listIssuesRpc = defineRpc({
     state: StateSchema,
     search: z.string(),
   }),
+  output: z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("ok"),
+      host: z.string(),
+      /** Project path when listing a workspace's project, null for "My issues". */
+      project: z.string().nullable(),
+      issues: z.array(IssueSchema),
+    }),
+    /** glab has no valid login for this host. */
+    z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),
+    /** glab is not installed or not found. */
+    z.object({ status: z.literal("glab_missing"), message: z.string() }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
+});
+
+export const loginRpc = defineRpc({
+  name: "gitlab.auth.login",
+  input: z.object({ host: z.string(), token: z.string() }),
+  output: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ok"), host: z.string(), username: z.string() }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
+});
+
+export const authStatusRpc = defineRpc({
+  name: "gitlab.auth.status",
+  input: z.object({ host: z.string() }),
   output: z.object({
     host: z.string(),
-    /** Project path when listing a workspace's project, null for "My issues". */
-    project: z.string().nullable(),
-    issues: z.array(IssueSchema),
+    status: z.enum(["logged_in", "logged_out", "glab_missing", "error"]),
+    username: z.string().nullable(),
+    message: z.string().nullable(),
   }),
 });
 

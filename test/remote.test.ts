@@ -17,10 +17,13 @@ test("parses ssh:// remotes and drops the SSH port", () => {
 });
 
 test("parses HTTPS remotes with credentials and port", () => {
-  assert.deepEqual(parseRemoteUrl("https://oauth2:token@gitlab.example.com:8443/group/project.git/"), {
-    host: "gitlab.example.com:8443",
-    path: "group/project",
-  });
+  assert.deepEqual(
+    parseRemoteUrl("https://oauth2:token@gitlab.example.com:8443/group/project.git/"),
+    {
+      host: "gitlab.example.com:8443",
+      path: "group/project",
+    },
+  );
 });
 
 test("rejects remotes without a namespace or with local paths", () => {

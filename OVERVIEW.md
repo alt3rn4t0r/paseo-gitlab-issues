@@ -12,7 +12,9 @@ Each issue can be expanded to read its description, opened in the browser, copie
 
 ## Setup
 
-The plugin uses the GitLab CLI (`glab`) on the daemon machine. Log in once per GitLab instance with `glab auth login --hostname <host>`. The plugin stores no tokens.
+The plugin uses the GitLab CLI (`glab`) on the daemon machine. Install it there first.
+
+To log in, open the GitLab issues screen or the plugin settings and paste a personal access token with the `read_api` scope. The form links to the token page of your GitLab host. The plugin checks the token with GitLab, then saves it with `glab auth login`, which keeps it in the system keychain when one is available. The plugin itself stores no tokens. An existing `glab` login works without this step, and the same login is used by Paseo's built-in GitLab features.
 
 Open the plugin settings to set:
 

@@ -45,6 +45,11 @@ export default function contribute(client: PluginClientContext) {
       openScreen({ screenId: "my-issues" });
     },
   });
-  client.addSettingsScreen({ id: "gitlab", title: "GitLab", icon: ICON, Component: GitLabSettings });
+  client.addSettingsScreen({
+    id: "gitlab",
+    title: "GitLab",
+    icon: ICON,
+    Component: GitLabSettings,
+  });
   return () => {};
 }

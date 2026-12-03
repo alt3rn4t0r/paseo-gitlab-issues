@@ -11,47 +11,80 @@ const FALLBACK_PATHS = [
 
 const MAX_DESCRIPTION = 20_000;
 
-export class GlabError extends Error {}
+export type GlabErrorKind = "auth" | "missing" | "not_found" | "other";
 
-let resolvedGlab: string | null = null;
+export class GlabError extends Error {
+  readonly kind: GlabErrorKind;
+  readonly host?: string;
+
+  constructor(kind: GlabErrorKind, message: string, host?: string) {
+    super(message);
+    this.kind = kind;
+    this.host = host;
+  }
+}
+
+const resolved = new Map<string, string>();
 
 function isMissingBinary(error: unknown): boolean {
   return (error as { code?: unknown } | undefined)?.code === "ENOENT";
 }
 
-/** Runs `glab api` and parses the JSON response. Tries the configured path, then common locations. */
-export async function glabApi<T>(host: string, endpoint: string, glabPath: string): Promise<T> {
-  const candidates = glabPath ? [glabPath] : resolvedGlab ? [resolvedGlab] : FALLBACK_PATHS;
+/** Finds a working glab binary: the configured path, else PATH and common install locations. */
+export async function findGlab(glabPath: string): Promise<string> {
+  const cached = resolved.get(glabPath);
+  if (cached) return cached;
+  const candidates = glabPath ? [glabPath] : FALLBACK_PATHS;
   for (const candidate of candidates) {
     try {
-      const { stdout } = await execCommand(candidate, ["api", "--hostname", host, endpoint], {
-        timeout: 20_000,
-        maxBuffer: 20 * 1024 * 1024,
-      });
-      if (!glabPath) resolvedGlab = candidate;
-      return JSON.parse(stdout) as T;
+      await execCommand(candidate, ["--version"], { timeout: 10_000 });
+      resolved.set(glabPath, candidate);
+      return candidate;
     } catch (error) {
       if (isMissingBinary(error)) continue;
-      throw new GlabError(describeFailure(host, error));
+      throw new GlabError("other", `glab at ${candidate} failed to start: ${String(error)}`);
     }
   }
   throw new GlabError(
+    "missing",
     glabPath
       ? `glab was not found at ${glabPath}. Fix the path in the plugin settings.`
-      : "glab is not installed or not on the daemon's PATH. Install the GitLab CLI, or set its path in the plugin settings.",
+      : "The GitLab CLI (glab) is not installed on the daemon machine, or the daemon cannot find it.",
   );
 }
 
-function describeFailure(host: string, error: unknown): string {
+/** Runs `glab api` and parses the JSON response. */
+export async function glabApi<T>(host: string, endpoint: string, glabPath: string): Promise<T> {
+  const glab = await findGlab(glabPath);
+  try {
+    const { stdout } = await execCommand(glab, ["api", "--hostname", host, endpoint], {
+      timeout: 20_000,
+      maxBuffer: 20 * 1024 * 1024,
+    });
+    return JSON.parse(stdout) as T;
+  } catch (error) {
+    throw classifyFailure(host, error);
+  }
+}
+
+function classifyFailure(host: string, error: unknown): GlabError {
   const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
   const firstLine = stderr.split("\n").find((line) => line.trim()) ?? String(error);
-  if (/401|unauthorized|not authenticated|no token|authentication/i.test(stderr)) {
-    return `glab is not logged in to ${host}. Run "glab auth login --hostname ${host}" on the daemon machine.`;
+  if (
+    /401|unauthorized|not authenticated|no token|authentication|has not been authenticated/i.test(
+      stderr,
+    )
+  ) {
+    return new GlabError("auth", `You are not logged in to ${host}.`, host);
   }
   if (/404/.test(stderr)) {
-    return `GitLab on ${host} returned 404. The project may not exist or you may not have access.`;
+    return new GlabError(
+      "not_found",
+      `GitLab on ${host} returned 404. The project may not exist or you may not have access.`,
+      host,
+    );
   }
-  return `glab failed for ${host}: ${firstLine}`;
+  return new GlabError("other", `glab failed for ${host}: ${firstLine}`, host);
 }
 
 export function encodeProject(path: string): string {
