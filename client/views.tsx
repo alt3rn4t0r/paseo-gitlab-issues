@@ -26,7 +26,7 @@ function useSendTarget(hostId: string, workspaceId: string | null) {
   const [fallback] = useComposers({ agentId: fallbackId });
   const fallbackTitle = useAgent(fallbackId, (agent) => agent.title ?? agent.provider);
 
-  if (focused) return { composer: focused, label: "focused agent" };
+  if (focused) return { composer: focused, label: "current chat" };
   if (fallback) return { composer: fallback, label: fallbackTitle ?? "latest agent" };
   return { composer: null, label: null };
 }

@@ -97,6 +97,10 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
     toast.show("Link copied");
   }
 
+  // Filters and the send target mean nothing until the user can list issues.
+  const showControls =
+    issues.data?.status !== "needs_login" && issues.data?.status !== "glab_missing";
+
   const header =
     issues.data?.status === "ok"
       ? issues.data.project
@@ -106,33 +110,35 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
 
   return (
     <View style={styles.root}>
-      <View style={styles.controls}>
-        <TextInput
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder="Search issues"
-          placeholderTextColor={theme.colors.foregroundMuted}
-          autoCorrect={false}
-          autoCapitalize="none"
-          style={styles.search}
-          accessibilityLabel="Search issues"
-        />
-        <View style={styles.segmentRow}>
-          <Segmented theme={theme} options={scopes} value={scope} onChange={setScope} />
-          <Segmented theme={theme} options={STATES} value={state} onChange={setState} />
-          <Chip
-            theme={theme}
-            label={issues.isFetching ? "Refreshing…" : "Refresh"}
-            onPress={() => void issues.refetch()}
+      {showControls ? (
+        <View style={styles.controls}>
+          <TextInput
+            value={searchText}
+            onChangeText={setSearchText}
+            placeholder="Search issues"
+            placeholderTextColor={theme.colors.foregroundMuted}
+            autoCorrect={false}
+            autoCapitalize="none"
+            style={styles.search}
+            accessibilityLabel="Search issues"
           />
+          <View style={styles.segmentRow}>
+            <Segmented theme={theme} options={scopes} value={scope} onChange={setScope} />
+            <Segmented theme={theme} options={STATES} value={state} onChange={setState} />
+            <Chip
+              theme={theme}
+              label={issues.isFetching ? "Refreshing…" : "Refresh"}
+              onPress={() => void issues.refetch()}
+            />
+          </View>
+          {header ? <Text style={styles.muted}>{header}</Text> : null}
+          <Text style={styles.muted}>
+            {composer
+              ? `Send to chat: ${targetLabel ?? "current agent"}`
+              : "Open an agent chat to send issues to it."}
+          </Text>
         </View>
-        {header ? <Text style={styles.muted}>{header}</Text> : null}
-        <Text style={styles.muted}>
-          {composer
-            ? `Send to chat: ${targetLabel ?? "current agent"}`
-            : "Open an agent chat to send issues to it."}
-        </Text>
-      </View>
+      ) : null}
 
       {issues.isPending ? (
         <View style={styles.center}>
@@ -143,7 +149,7 @@ export function IssueList({ theme, layout, directory, composer, targetLabel }: I
           <Text style={styles.error}>{errorMessage(issues.error)}</Text>
         </View>
       ) : issues.data.status === "needs_login" ? (
-        <ScrollView contentContainerStyle={styles.list}>
+        <ScrollView contentContainerStyle={styles.loginWrap}>
           <LoginForm
             theme={theme}
             host={issues.data.host}
@@ -318,7 +324,12 @@ function createStyles(theme: Theme, compact: boolean) {
   return {
     root: { flex: 1, backgroundColor: theme.colors.surface0 },
     controls: { padding: pad, gap: 8 },
-    segmentRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
+    segmentRow: {
+      flexDirection: "row" as const,
+      flexWrap: "wrap" as const,
+      columnGap: 16,
+      rowGap: 8,
+    },
     search: {
       borderWidth: 1,
       borderColor: theme.colors.border,
@@ -329,6 +340,7 @@ function createStyles(theme: Theme, compact: boolean) {
       paddingVertical: 6,
     },
     list: { paddingHorizontal: pad, paddingBottom: pad, gap: 8 },
+    loginWrap: { padding: pad },
     card: {
       borderWidth: 1,
       borderColor: theme.colors.border,
