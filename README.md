@@ -10,7 +10,7 @@ A [Paseo](https://paseo.sh) plugin that lists GitLab issues and sends them to an
 ## Install from source
 
 ```bash
-git clone <this repository> paseo-gitlab-issues
+git clone https://github.com/alt3rn4t0r/paseo-gitlab-issues.git
 cd paseo-gitlab-issues
 npm install
 npm run typecheck

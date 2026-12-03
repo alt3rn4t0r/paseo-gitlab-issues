@@ -26,5 +26,16 @@
     "zod": "^4.4.3"
   },
   "description": "Browse GitLab issues in Paseo and send them to an agent chat",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alt3rn4t0r/paseo-gitlab-issues.git"
+  },
+  "homepage": "https://github.com/alt3rn4t0r/paseo-gitlab-issues#readme",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "gitlab",
+    "issues"
+  ]
 }
