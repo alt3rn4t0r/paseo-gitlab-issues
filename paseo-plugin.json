@@ -1,0 +1,9 @@
+{
+  "id": "gitlab-issues",
+  "name": "GitLab issues",
+  "description": "Browse GitLab issues and send them to an agent chat",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.18.2"
+  }
+}
