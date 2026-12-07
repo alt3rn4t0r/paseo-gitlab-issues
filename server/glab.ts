@@ -101,7 +101,9 @@ export interface GitLabIssue {
   title: string;
   state: string;
   description: string | null;
-  labels: string[];
+  /** Names, or objects when requested with `with_labels_details=true`. */
+  labels: (string | { name: string; color?: string | null })[];
+  milestone?: { title: string } | null;
   author: GitLabUser | null;
   assignees: GitLabUser[] | null;
   updated_at: string;
@@ -115,10 +117,17 @@ function projectPathFromUrl(webUrl: string): string {
 }
 
 export function toIssue(host: string, raw: GitLabIssue): Issue {
-  const projectPath = projectPathFromUrl(raw.web_url);
+  // Older instances and some work-item URLs have no "/-/"; the full reference still names the project.
+  const projectPath =
+    projectPathFromUrl(raw.web_url) || (raw.references?.full ?? "").replace(/#\d+$/, "");
   const reference = raw.references?.full ?? `${projectPath}#${raw.iid}`;
   const description = (raw.description ?? "").slice(0, MAX_DESCRIPTION);
-  const labels = raw.labels ?? [];
+  const labels = (raw.labels ?? []).map((label) =>
+    typeof label === "string"
+      ? { name: label, color: null }
+      : { name: label.name, color: label.color ?? null },
+  );
+  const milestone = raw.milestone?.title ?? null;
   const assignees = (raw.assignees ?? []).map((user) => user.username);
   const author = raw.author?.username ?? null;
 
@@ -127,7 +136,8 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
     `URL: ${raw.web_url}`,
     `State: ${raw.state}`,
   ];
-  if (labels.length) lines.push(`Labels: ${labels.join(", ")}`);
+  if (labels.length) lines.push(`Labels: ${labels.map((label) => label.name).join(", ")}`);
+  if (milestone) lines.push(`Milestone: ${milestone}`);
   if (author) lines.push(`Author: @${author}`);
   if (assignees.length) lines.push(`Assignees: ${assignees.map((name) => `@${name}`).join(", ")}`);
   lines.push("", description || "(no description)");
@@ -135,12 +145,14 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
 
   return {
     id: `${host}/${raw.id}`,
+    host,
     iid: raw.iid,
     reference,
     projectPath,
     title: raw.title,
     state: raw.state,
     labels,
+    milestone,
     author,
     assignees,
     updatedAt: raw.updated_at,
@@ -156,4 +168,12 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
       resourceType: "gitlab-issue",
     },
   };
+}
+
+export interface GitLabNote {
+  id: number;
+  body: string;
+  system: boolean;
+  created_at: string;
+  author: GitLabUser | null;
 }

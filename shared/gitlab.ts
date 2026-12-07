@@ -25,14 +25,24 @@ export type Scope = z.infer<typeof ScopeSchema>;
 export const StateSchema = z.enum(["opened", "closed", "all"]);
 export type IssueState = z.infer<typeof StateSchema>;
 
+export const LabelSchema = z.object({
+  name: z.string(),
+  /** Background color from GitLab, e.g. "#d9534f"; null when the API returned names only. */
+  color: z.string().nullable(),
+});
+export type Label = z.infer<typeof LabelSchema>;
+
 export const IssueSchema = z.object({
   id: z.string(),
+  /** GitLab instance the issue lives on. */
+  host: z.string(),
   iid: z.number(),
   reference: z.string(),
   projectPath: z.string(),
   title: z.string(),
   state: z.string(),
-  labels: z.array(z.string()),
+  labels: z.array(LabelSchema),
+  milestone: z.string().nullable(),
   author: z.string().nullable(),
   assignees: z.array(z.string()),
   updatedAt: z.string(),
@@ -66,6 +76,41 @@ export const listIssuesRpc = defineRpc({
     z.object({ status: z.literal("glab_missing"), message: z.string() }),
     z.object({ status: z.literal("error"), message: z.string() }),
   ]),
+});
+
+export const CommentSchema = z.object({
+  id: z.number(),
+  author: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type Comment = z.infer<typeof CommentSchema>;
+
+/** Where an issue lives. Also the params of the issue panel. */
+export const IssueTargetSchema = z.object({
+  // Passed to `glab api --hostname`; a leading "-" would read as a flag.
+  host: z.string().regex(/^[a-z0-9][a-z0-9.-]*(:\d+)?$/i),
+  project: z.string().min(1),
+  iid: z.number().int().positive(),
+});
+export type IssueTarget = z.infer<typeof IssueTargetSchema>;
+
+export const getIssueRpc = defineRpc({
+  name: "gitlab.issues.get",
+  input: IssueTargetSchema,
+  output: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ok"), issue: IssueSchema, comments: z.array(CommentSchema) }),
+    z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),
+    z.object({ status: z.literal("glab_missing"), message: z.string() }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
+});
+
+/** Which local checkouts have the issue's GitLab project as a remote. */
+export const matchProjectsRpc = defineRpc({
+  name: "gitlab.projects.match",
+  input: z.object({ host: z.string(), project: z.string(), paths: z.array(z.string()) }),
+  output: z.object({ paths: z.array(z.string()) }),
 });
 
 export const loginRpc = defineRpc({

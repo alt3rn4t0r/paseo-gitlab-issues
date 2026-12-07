@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseIssueReference, parseIssueUrl, parseRemoteUrl } from "../server/remote.ts";
+import { normalizeHost, parseIssueReference, parseIssueUrl, parseRemoteUrl } from "../server/remote.ts";
 
 test("parses scp-style SSH remotes", () => {
   assert.deepEqual(parseRemoteUrl("git@gitlab.com:group/sub/project.git"), {
@@ -52,4 +52,19 @@ test("parses full issue references", () => {
   assert.deepEqual(parseIssueReference("group/project#12"), { path: "group/project", iid: 12 });
   assert.equal(parseIssueReference("#12"), null);
   assert.equal(parseIssueReference("fix login"), null);
+});
+
+test("self-managed host remotes in ssh, https and scp form", () => {
+  const expected = { host: "git.example.com", path: "team/sub/app" };
+  assert.deepEqual(parseRemoteUrl("git@git.example.com:team/sub/app.git"), expected);
+  assert.deepEqual(parseRemoteUrl("ssh://git@git.example.com/team/sub/app.git"), expected);
+  assert.deepEqual(parseRemoteUrl("ssh://git@git.example.com:2222/team/sub/app.git"), expected);
+  assert.deepEqual(parseRemoteUrl("https://git.example.com/team/sub/app.git"), expected);
+  assert.deepEqual(parseRemoteUrl("https://oauth2:tok@Git.Example.com/team/sub/app"), expected);
+  assert.deepEqual(parseRemoteUrl("  git@git.example.com:team/sub/app.git\n"), expected);
+});
+
+test("normalizeHost", () => {
+  assert.equal(normalizeHost(" https://Git.Example.com/ "), "git.example.com");
+  assert.equal(normalizeHost("gitlab.example.com:8443/x"), "gitlab.example.com:8443");
 });

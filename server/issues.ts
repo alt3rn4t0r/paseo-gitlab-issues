@@ -1,9 +1,15 @@
 /// <reference types="node" />
 import type { PluginAttachmentSearchPayload, RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { execCommand } from "@getpaseo/plugin/server";
+import { realpath } from "node:fs/promises";
 import { URLSearchParams } from "node:url";
-import type { listIssuesRpc, searchAttachmentsRpc } from "../shared/gitlab";
-import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue } from "./glab";
+import type {
+  getIssueRpc,
+  listIssuesRpc,
+  matchProjectsRpc,
+  searchAttachmentsRpc,
+} from "../shared/gitlab";
+import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab";
 import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote";
 
 export interface ResolvedSettings {
@@ -41,6 +47,48 @@ function query(params: Record<string, string | number | undefined>): string {
   return search.toString();
 }
 
+function failure(error: unknown, host: string) {
+  if (error instanceof GlabError && error.kind === "auth") {
+    return { status: "needs_login" as const, host: error.host ?? host, message: error.message };
+  }
+  if (error instanceof GlabError && error.kind === "missing") {
+    return { status: "glab_missing" as const, message: error.message };
+  }
+  return { status: "error" as const, message: error instanceof Error ? error.message : String(error) };
+}
+
+/** One issue with its discussion, for the detail view. System notes are left out. */
+export async function getIssue(
+  { host, project, iid }: RpcInput<typeof getIssueRpc>,
+  settings: ResolvedSettings,
+): Promise<RpcOutput<typeof getIssueRpc>> {
+  try {
+    const base = `projects/${encodeProject(project)}/issues/${iid}`;
+    const [raw, notes] = await Promise.all([
+      glabApi<GitLabIssue>(host, base, settings.glabPath),
+      glabApi<GitLabNote[]>(
+        host,
+        `${base}/notes?${query({ sort: "asc", order_by: "created_at", per_page: 100 })}`,
+        settings.glabPath,
+      ),
+    ]);
+    return {
+      status: "ok",
+      issue: toIssue(host, raw),
+      comments: notes
+        .filter((note) => !note.system)
+        .map((note) => ({
+          id: note.id,
+          author: note.author?.username ?? "unknown",
+          body: note.body,
+          createdAt: note.created_at,
+        })),
+    };
+  } catch (error) {
+    return failure(error, host);
+  }
+}
+
 export async function listIssues(
   input: RpcInput<typeof listIssuesRpc>,
   settings: ResolvedSettings,
@@ -48,13 +96,7 @@ export async function listIssues(
   try {
     return await fetchIssues(input, settings);
   } catch (error) {
-    if (error instanceof GlabError && error.kind === "auth") {
-      return { status: "needs_login", host: error.host ?? settings.host, message: error.message };
-    }
-    if (error instanceof GlabError && error.kind === "missing") {
-      return { status: "glab_missing", message: error.message };
-    }
-    return { status: "error", message: error instanceof Error ? error.message : String(error) };
+    return failure(error, settings.host);
   }
 }
 
@@ -68,6 +110,7 @@ async function fetchIssues(
     order_by: "updated_at",
     sort: "desc",
     per_page: PAGE_SIZE,
+    with_labels_details: "true",
   };
 
   if (input.directory) {
@@ -113,7 +156,51 @@ export async function searchAttachments(
     search: text.trim(),
     order_by: "updated_at",
     per_page: 20,
+    with_labels_details: "true",
   })}`;
   const raw = await glabApi<GitLabIssue[]>(settings.host, endpoint, settings.glabPath);
   return { items: raw.map((issue) => toIssue(settings.host, issue).attachment) };
+}
+
+const REMOTE_CACHE_MS = 60_000;
+const MATCH_CONCURRENCY = 8;
+const remoteCache = new Map<string, { at: number; remotes: Promise<string[]> }>();
+
+/** "host/path" of every remote of the repository rooted exactly at `path`; empty for anything else. */
+function remotesOf(path: string): Promise<string[]> {
+  const cached = remoteCache.get(path);
+  if (cached && Date.now() - cached.at < REMOTE_CACHE_MS) return cached.remotes;
+  const remotes = (async () => {
+    // `git -C` walks up to a parent repository; only a project that is itself a checkout counts.
+    const top = await gitOutput(path, ["rev-parse", "--show-toplevel"]).catch(() => "");
+    if (!top || (await realpath(top).catch(() => top)) !== (await realpath(path).catch(() => path))) {
+      return [];
+    }
+    const output = await gitOutput(path, ["remote", "-v"]).catch(() => "");
+    return output
+      .split("\n")
+      .map((line) => parseRemoteUrl(line.split(/\s+/)[1] ?? ""))
+      .filter((remote): remote is GitLabRemote => remote !== null)
+      .map((remote) => `${remote.host}/${remote.path}`.toLowerCase());
+  })();
+  remoteCache.set(path, { at: Date.now(), remotes });
+  return remotes;
+}
+
+/** Checkouts among `paths` with a remote pointing at `host`/`project`. Unreadable paths are skipped. */
+export async function matchProjects({
+  host,
+  project,
+  paths,
+}: RpcInput<typeof matchProjectsRpc>): Promise<RpcOutput<typeof matchProjectsRpc>> {
+  const wanted = `${host}/${project}`.toLowerCase();
+  const matched: string[] = [];
+  const queue = [...new Set(paths)];
+  async function worker() {
+    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      if ((await remotesOf(path)).includes(wanted)) matched.push(path);
+    }
+  }
+  await Promise.all(Array.from({ length: MATCH_CONCURRENCY }, worker));
+  return { paths: paths.filter((path) => matched.includes(path)) };
 }
