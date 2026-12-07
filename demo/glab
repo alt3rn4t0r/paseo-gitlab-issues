@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Fake glab for listing screenshots: answers `--version` and `api --hostname H ENDPOINT` from fixtures."""
+import json, sys, urllib.parse, datetime
+
+NOW = datetime.datetime.now(datetime.timezone.utc)
+def ago(**kw): return (NOW - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+LABELS = {
+  "bug": "#dc4c3e", "checkout": "#428bca", "priority::high": "#e9a23b", "feature": "#2da160",
+  "search": "#8e44ad", "payments": "#6c757d", "performance": "#d9534f", "ui": "#5843ad", "docs": "#7f8c8d",
+}
+def user(u): return {"username": u, "name": u}
+ISSUES = [
+  dict(iid=142, p="acme/storefront", t="Checkout fails when the cart has a gift card and a discount code",
+       l=["bug","checkout","priority::high"], m="v4.19", a=["jan"], au="petr", u=ago(hours=2),
+       d="## Steps to reproduce\n\n1. Add any product to the cart\n2. Apply the gift card `GC-TEST-50`\n3. Apply the discount code `WINTER10`\n4. Click **Pay now**\n\n## Expected\n\nThe order is placed and both reductions appear on the receipt.\n\n## Actual\n\nThe payment step returns `422 Unprocessable Entity` and the cart total shows a negative tax line.\n\nHappens on web and mobile since release 4.18.",
+       notes=[("petr", "Reproduced on staging too. Only with a gift card **and** a code together.", ago(days=1)),
+              ("jan", "Looks like tax rounding after the second discount. `totals.ts` applies tax before the gift card.", ago(hours=3))]),
+  dict(iid=139, p="acme/storefront", t="Add Apple Pay to the express checkout", l=["feature","checkout"], m="v4.20",
+       a=["jan"], au="marta", u=ago(days=1), d="Customers on iOS ask for Apple Pay in the express checkout.\n\n- [ ] Merchant ID\n- [ ] Button in the mini cart\n- [ ] Fallback to card form", notes=[]),
+  dict(iid=133, p="acme/storefront", t="Search returns no results for queries with accents", l=["bug","search"], m=None,
+       a=["jan"], au="tomas", u=ago(days=2), d="Searching for `kávovar` returns nothing, `kavovar` works. The index strips accents but the query does not.", notes=[("tomas","Same for `čaj`.", ago(days=2))]),
+  dict(iid=58, p="acme/payments-api", t="Webhook retries create duplicate refunds", l=["bug","payments","priority::high"], m="Q1",
+       a=["jan"], au="ondra", u=ago(days=2), d="When the provider retries a `refund.succeeded` webhook, we create a second refund record. The handler is not idempotent.", notes=[]),
+  dict(iid=51, p="acme/payments-api", t="Refund e-mail shows the wrong currency", l=["bug","payments"], m=None,
+       a=["jan"], au="marta", u=ago(days=3), d="Orders paid in EUR get a refund e-mail in CZK.", notes=[]),
+  dict(iid=47, p="acme/storefront", t="Lazy-load product images below the fold", l=["performance","ui"], m="v4.20",
+       a=["jan"], au="jan", u=ago(days=4), d="Category pages load 60 images up front. LCP is 4.1 s on mobile.", notes=[]),
+  dict(iid=44, p="acme/storefront", t="Document the release checklist", l=["docs"], m=None,
+       a=["jan"], au="jan", u=ago(days=6), d="Write down the steps we run before each release.", notes=[]),
+]
+
+def issue_json(i, detailed):
+    pid = i["p"]
+    return {
+      "id": 10000 + i["iid"] + (500 if "payments" in pid else 0), "iid": i["iid"], "title": i["t"], "state": "opened",
+      "description": i["d"],
+      "labels": [{"name": n, "color": LABELS[n]} for n in i["l"]] if detailed else list(i["l"]),
+      "milestone": {"title": i["m"]} if i["m"] else None,
+      "author": user(i["au"]), "assignees": [user(x) for x in i["a"]], "updated_at": i["u"],
+      "web_url": f"https://gitlab.com/{pid}/-/issues/{i['iid']}",
+      "references": {"full": f"{pid}#{i['iid']}"},
+    }
+
+def main(argv):
+    if "--version" in argv:
+        print("glab 1.50.0 (demo)"); return
+    if argv[:1] != ["api"]:
+        print("unsupported", file=sys.stderr); sys.exit(1)
+    endpoint = argv[-1]
+    path, _, qs = endpoint.partition("?")
+    q = dict(urllib.parse.parse_qsl(qs))
+    parts = path.split("/")
+    def listing(items):
+        if q.get("state") == "closed": items = []
+        s = q.get("search", "").lower()
+        if s: items = [i for i in items if s in i["t"].lower()]
+        if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
+        detailed = q.get("with_labels_details") == "true"
+        return [issue_json(i, detailed) for i in items]
+    if parts == ["issues"]:
+        print(json.dumps(listing(ISSUES))); return
+    if parts[0] == "projects":
+        proj = urllib.parse.unquote(parts[1])
+        items = [i for i in ISSUES if i["p"] == proj]
+        if len(parts) == 3:
+            print(json.dumps(listing(items))); return
+        iid = int(parts[3]); found = [i for i in items if i["iid"] == iid]
+        if not found:
+            print("HTTP 404", file=sys.stderr); sys.exit(1)
+        i = found[0]
+        if len(parts) == 5 and parts[4] == "notes":
+            print(json.dumps([{"id": n, "body": b, "system": False, "created_at": c, "author": user(a)}
+                              for n, (a, b, c) in enumerate(i["notes"], 1)])); return
+        print(json.dumps(issue_json(i, False))); return
+    print("HTTP 404", file=sys.stderr); sys.exit(1)
+
+main(sys.argv[1:])

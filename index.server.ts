@@ -1,14 +1,22 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   authStatusRpc,
+  getIssueRpc,
   gitlabSettings,
   listIssuesRpc,
   loginRpc,
+  matchProjectsRpc,
   searchAttachmentsRpc,
 } from "./shared/gitlab";
 import { authStatus, login } from "./server/auth";
 import { normalizeHost } from "./server/remote";
-import { listIssues, searchAttachments, type ResolvedSettings } from "./server/issues";
+import {
+  getIssue,
+  listIssues,
+  matchProjects,
+  searchAttachments,
+  type ResolvedSettings,
+} from "./server/issues";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(gitlabSettings);
@@ -23,6 +31,8 @@ export default function contribute(server: PluginServerContext) {
   }
 
   server.handle(listIssuesRpc, async (input) => listIssues(input, await current()));
+  server.handle(getIssueRpc, async (input) => getIssue(input, await current()));
+  server.handle(matchProjectsRpc, matchProjects);
   server.handle(loginRpc, async (input) => login(input, (await current()).glabPath));
   server.handle(authStatusRpc, async (input) => authStatus(input, (await current()).glabPath));
   server.handle(searchAttachmentsRpc, async (input) => searchAttachments(input, await current()));

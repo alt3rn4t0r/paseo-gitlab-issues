@@ -1,7 +1,7 @@
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { GitLabSettings } from "./client/settings";
-import { MyIssues, WorkspaceIssues } from "./client/views";
+import { ISSUE_PANEL_ID, IssuePanel, MyIssues, WorkspaceIssues } from "./client/views";
 import { issueAttachments } from "./shared/gitlab";
 
 const ICON = "CircleDot";
@@ -27,13 +27,21 @@ export default function contribute(client: PluginClientContext) {
     locations: ["explorer", "workspace"],
     Component: WorkspaceIssues,
   });
+  client.addWorkspacePanel({
+    id: ISSUE_PANEL_ID,
+    title: "GitLab issue",
+    icon: ICON,
+    locations: ["workspace"],
+    Component: IssuePanel,
+  });
   client.addCommandCenterItem({
     id: "open-project-issues",
     title: "GitLab: project issues",
     icon: ICON,
     context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel("project-issues");
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "project-issues" }, { placement: { type: "explorer" } });
+      workspaceLayout.explorer.show();
     },
   });
   client.addCommandCenterItem({
