@@ -353,3 +353,171 @@ test("epic attachment search loads relation summaries and surfaces unavailable e
     /Epics are unavailable/,
   );
 });
+
+test("parent links resolve unrelated groups using the configured API host and group metadata", async () => {
+  for (const link of [
+    `https://${host}:8443/api/v4/groups/39/epics/31`,
+    "https://another.example.com:9443/gitlab/api/v4/groups/39/epics/31?ignored=true#fragment",
+    "/api/v4/groups/39/epics/31",
+  ]) {
+    const calls: string[] = [];
+    const api: typeof import("../server/glab.ts").glabApi = async <T>(
+      requestHost: string,
+      endpoint: string,
+    ): Promise<T> => {
+      assert.equal(requestHost, host);
+      calls.push(endpoint);
+      if (endpoint === "groups/team%2Fplatform/epics/2")
+        return raw({ parent_id: 118, _links: { parent: link } }) as T;
+      if (endpoint === "groups/39/epics/31")
+        return raw({
+          id: 118,
+          iid: 31,
+          title: "Cross-group parent",
+          web_url: `https://${host}/groups/39/-/work_items/31`,
+        }) as T;
+      if (endpoint === "groups/39")
+        return { id: 39, full_path: "other/roadmap", parent_id: null } as T;
+      if (
+        endpoint.includes("/epics/2/epics?") ||
+        endpoint.includes("/epics/2/issues?") ||
+        endpoint.includes("/epics/15/notes?")
+      )
+        return [] as T;
+      assert.fail(`Unexpected ancestor scan or endpoint: ${endpoint}`);
+    };
+    const result = await getEpic(
+      { kind: "epic", host, group: "team/platform", iid: 2 },
+      settings,
+      api,
+    );
+    assert.equal(result.status, "ok");
+    if (result.status !== "ok") continue;
+    assert.equal(result.epic.parent?.iid, 31);
+    assert.equal(result.epic.parent?.groupPath, "other/roadmap");
+    assert.deepEqual(result.warnings, []);
+    assert.match(result.epic.attachment.text, /Parent epic: other\/roadmap&31/);
+    assert.ok(calls.includes("groups/39/epics/31"));
+    assert.ok(calls.includes("groups/39"));
+  }
+});
+
+test("403/404 from the parent link or its group metadata fall back to ancestor lookup", async () => {
+  for (const kind of ["forbidden", "not_found"] as const) {
+    for (const failedEndpoint of ["groups/39/epics/31", "groups/39"]) {
+      const calls: string[] = [];
+      const result = await getEpic(
+        { kind: "epic", host, group: "team/platform", iid: 2 },
+        settings,
+        fake((endpoint) => {
+          calls.push(endpoint);
+          if (endpoint === "groups/team%2Fplatform/epics/2")
+            return raw({
+              parent_id: 118,
+              _links: { parent: `https://${host}/api/v4/groups/39/epics/31` },
+            });
+          if (endpoint === failedEndpoint)
+            throw new GlabError(kind, "unavailable");
+          if (endpoint === "groups/39/epics/31")
+            return raw({ id: 118, iid: 31 });
+          if (endpoint === "groups/team%2Fplatform") return group;
+          if (endpoint === "groups/1") return ancestor;
+          if (endpoint.startsWith("groups/1/epics?"))
+            return [
+              raw({
+                id: 118,
+                iid: 31,
+                web_url: `https://${host}/groups/team/-/epics/31`,
+              }),
+            ];
+          return [];
+        }),
+      );
+      assert.equal(result.status, "ok");
+      if (result.status !== "ok") continue;
+      assert.equal(result.epic.parent?.groupPath, "team");
+      assert.deepEqual(result.warnings, []);
+      assert.ok(
+        calls.indexOf(failedEndpoint) < calls.indexOf("groups/team%2Fplatform"),
+      );
+    }
+  }
+});
+
+test("malformed parent links retain ancestor compatibility", async () => {
+  const result = await getEpic(
+    { kind: "epic", host, group: "team/platform", iid: 2 },
+    settings,
+    fake((endpoint) => {
+      if (endpoint === "groups/team%2Fplatform/epics/2")
+        return raw({ parent_id: 118, _links: { parent: "https://[invalid" } });
+      if (endpoint === "groups/team%2Fplatform") return group;
+      if (endpoint === "groups/1") return ancestor;
+      if (endpoint.startsWith("groups/10/epics?"))
+        return [raw({ id: 118, iid: 31 })];
+      return [];
+    }),
+  );
+  assert.equal(result.status, "ok");
+  if (result.status === "ok") assert.equal(result.epic.parent?.iid, 31);
+});
+
+test("authentication failures from parent links remain visible without ancestor fallback", async () => {
+  const result = await getEpic(
+    { kind: "epic", host, group: "team/platform", iid: 2 },
+    settings,
+    fake((endpoint) => {
+      if (endpoint === "groups/team%2Fplatform/epics/2")
+        return raw({
+          parent_id: 118,
+          _links: { parent: `https://${host}/api/v4/groups/39/epics/31` },
+        });
+      if (endpoint === "groups/39/epics/31")
+        throw new GlabError("auth", "401", host);
+      if (endpoint === "groups/team%2Fplatform")
+        assert.fail("Must not fall back on authentication errors");
+      return [];
+    }),
+  );
+  assert.equal(result.status, "needs_login");
+});
+
+test("child epics and linked issues keep their own group and project across unrelated groups", async () => {
+  const result = await getEpic(
+    { kind: "epic", host, group: "team/platform", iid: 2 },
+    settings,
+    fake((endpoint) => {
+      if (endpoint === "groups/team%2Fplatform/epics/2") return raw();
+      if (endpoint.includes("/epics/2/epics?"))
+        return [
+          raw({
+            id: 99,
+            iid: 7,
+            web_url: `https://${host}/groups/other/children/-/epics/7`,
+          }),
+        ];
+      if (endpoint.includes("/epics/2/issues?"))
+        return [
+          {
+            id: 42,
+            iid: 5,
+            title: "Linked",
+            state: "opened",
+            description: null,
+            labels: [],
+            author: null,
+            assignees: [],
+            updated_at: "",
+            web_url: `https://${host}/other/project/-/issues/5`,
+          },
+        ];
+      return [];
+    }),
+  );
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.equal(result.children[0].groupPath, "other/children");
+  assert.equal(result.issues[0].projectPath, "other/project");
+  assert.match(result.epic.attachment.text, /other\/children&7/);
+  assert.match(result.epic.attachment.text, /other\/project#5/);
+});

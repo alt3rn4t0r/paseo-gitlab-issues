@@ -37,6 +37,9 @@ Epic details include state, description, labels, effective start/due dates, the
 parent epic, direct child epics, linked issues and non-system discussion notes.
 Click a child or parent epic to open it, or a linked issue to use the existing
 issue detail view, including issues in other projects.
+Parent lookup follows GitLab's parent API link, including parents in unrelated
+groups. If the link is missing or inaccessible (403/404), it falls back to an
+ancestor-group scan.
 
 **Send to agent…** and **Attach to chat** reuse the issue workflow. The epic
 snapshot includes child epic and linked issue summaries (reference, title,
@@ -55,8 +58,8 @@ Limitations:
 - Discovery includes the selected group and ancestors, not descendant/sibling
   groups. Child epic navigation can still cross groups when GitLab returns URLs.
 - Each Epic collection is capped at 1,000 entries, with an explicit warning if
-  the limit is reached. Parent lookup uses the same bound across accessible
-  ancestors; an inaccessible parent is reported.
+  the limit is reached. The fallback parent scan uses the same bound across
+  accessible ancestors; an inaccessible parent is reported.
 - Unsupported child-epic, linked-issue or notes endpoints are labeled unavailable.
   Dates are nullable and use effective or inherited fields exposed by GitLab.
 - The integration uses the legacy REST Epics API. Instances that have removed it

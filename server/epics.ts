@@ -30,6 +30,22 @@ interface Group {
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
+/** Use only the API path: GitLab can advertise a different hostname or port. */
+function parentTarget(link: string | null | undefined) {
+  if (!link) return null;
+  try {
+    const path = new URL(link, "https://gitlab.example.com").pathname;
+    const match = /\/api\/v4\/groups\/([1-9]\d*)\/epics\/([1-9]\d*)\/?$/.exec(
+      path,
+    );
+    return match
+      ? { group: match[1], endpoint: `groups/${match[1]}/epics/${match[2]}` }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function epicUnavailable(error: unknown): boolean {
   return (
     error instanceof GlabError &&
@@ -231,31 +247,61 @@ export async function getEpic(
       `groups/${encodeURIComponent(group)}/epics/${raw.id}/notes?sort=asc&order_by=created_at`,
     );
     const epic = toEpic(host, raw, group);
-    if (raw.parent_id) {
-      let ancestors: Group[] = [];
-      try {
-        ancestors = await groups(api, host, group, settings.glabPath, warnings);
-      } catch (error) {
-        if (!epicUnavailable(error)) throw error;
-      }
+    if (raw.parent_id || raw._links?.parent) {
       let parent: EpicSummary | null = null;
-      for (const ancestor of ancestors) {
+      const target = parentTarget(raw._links?.parent);
+      if (target) {
         try {
-          const candidates = await pages<GitLabEpic>(
-            api,
+          const found = await api<GitLabEpic>(
             host,
-            `groups/${ancestor.id}/epics?state=all&include_descendant_groups=false`,
+            target.endpoint,
             settings.glabPath,
-            warnings,
-            "Parent lookup",
           );
-          const found = candidates.find((item) => item.id === raw.parent_id);
-          if (found) {
-            parent = epicSummary(host, found, ancestor.full_path);
-            break;
-          }
+          const parentGroup = await api<Group>(
+            host,
+            `groups/${target.group}`,
+            settings.glabPath,
+          );
+          parent = {
+            ...epicSummary(host, found, parentGroup.full_path),
+            groupPath: parentGroup.full_path,
+          };
         } catch (error) {
           if (!epicUnavailable(error)) throw error;
+        }
+      }
+      // Older GitLab versions can omit the link; inaccessible links also use this fallback.
+      if (!parent && raw.parent_id) {
+        let ancestors: Group[] = [];
+        try {
+          ancestors = await groups(
+            api,
+            host,
+            group,
+            settings.glabPath,
+            warnings,
+          );
+        } catch (error) {
+          if (!epicUnavailable(error)) throw error;
+        }
+        for (const ancestor of ancestors) {
+          try {
+            const candidates = await pages<GitLabEpic>(
+              api,
+              host,
+              `groups/${ancestor.id}/epics?state=all&include_descendant_groups=false`,
+              settings.glabPath,
+              warnings,
+              "Parent lookup",
+            );
+            const found = candidates.find((item) => item.id === raw.parent_id);
+            if (found) {
+              parent = epicSummary(host, found, ancestor.full_path);
+              break;
+            }
+          } catch (error) {
+            if (!epicUnavailable(error)) throw error;
+          }
         }
       }
       epic.parent = parent;

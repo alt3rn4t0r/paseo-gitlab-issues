@@ -20,6 +20,7 @@ export interface GitLabEpic {
   due_date_fixed?: string | null;
   due_date_from_inherited_source?: string | null;
   parent_id?: number | null;
+  _links?: { parent?: string | null } | null;
 }
 
 export function parseEpicReference(
