@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   listEpicsRpc,
+  epicCapabilityRpc,
   gitlabSettings,
   type Scope,
   type Epic,
@@ -26,6 +27,7 @@ import { ISSUE_SCOPES, defaultIssueScope } from "./logic";
 
 import { ListControls } from "./list-controls";
 import { createListStyles } from "./list-styles";
+import { KeptViews } from "./kept-views";
 
 interface Props extends PluginHostProps {
   directory?: string;
@@ -36,20 +38,51 @@ interface Props extends PluginHostProps {
 /** Keep issue and epic data separate: an unsupported Epic API cannot break the issue list. */
 export function WorkItemList(props: Props) {
   const [view, setView] = useState<"issues" | "epics">("issues");
+  const [epicsVisited, setEpicsVisited] = useState(false);
+  const settings = useSettings(gitlabSettings);
+  const probe = useRpc(epicCapabilityRpc);
+  const capability = useQuery({
+    queryKey: [
+      "gitlab-epic-capability",
+      props.directory ?? null,
+      settings.status === "ready" ? settings.values.host : null,
+    ],
+    queryFn: () => probe({ directory: props.directory }),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  const supported =
+    !capability.isPending && capability.data?.status !== "unsupported";
+  const active = supported ? view : "issues";
+  function reprobe() {
+    void probe({ directory: props.directory, refresh: true })
+      .then(() => capability.refetch())
+      .catch(() => {});
+  }
   return (
     <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}>
-      <View style={{ padding: 12 }}>
-        <Segmented
-          theme={props.theme}
-          options={[
-            { value: "issues", label: "Issues" },
-            { value: "epics", label: "Epics" },
-          ]}
-          value={view}
-          onChange={setView}
-        />
-      </View>
-      {view === "issues" ? <IssueList {...props} /> : <EpicList {...props} />}
+      {supported ? (
+        <View style={{ padding: 12 }}>
+          <Segmented
+            theme={props.theme}
+            options={[
+              { value: "issues", label: "Issues" },
+              { value: "epics", label: "Epics" },
+            ]}
+            value={view}
+            onChange={(value) => {
+              if (value === "epics") setEpicsVisited(true);
+              setView(value);
+            }}
+          />
+        </View>
+      ) : null}
+      <KeptViews
+        active={active}
+        epicsVisited={supported && epicsVisited}
+        issues={<IssueList {...props} onRefreshMetadata={reprobe} />}
+        epics={<EpicList {...props} />}
+      />
     </View>
   );
 }
@@ -60,7 +93,7 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
   const refreshNext = useRef(false);
   const settings = useSettings(gitlabSettings);
   const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
-  const [notice, setNotice] = useState<string | null>(null);
+
   const [group, setGroup] = useState("");
   const [searchText, setSearchText] = useState("");
   const [state, setState] = useState<IssueState>("opened");
@@ -103,13 +136,12 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
       ? result.data.personalFiltersAvailable
       : undefined;
   useEffect(() => {
-    if (capabilities === false && scope !== "all") {
-      setNotice(
-        "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics.",
-      );
-      setScope("all");
-    }
+    if (capabilities === false && scope !== "all") setScope("all");
   }, [capabilities, scope]);
+  const notice =
+    capabilities === false
+      ? "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics."
+      : null;
   const styles = useMemo(
     () => createListStyles(theme, layout.compact),
     [theme, layout.compact],

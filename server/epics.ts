@@ -29,6 +29,11 @@ import {
   searchEpics,
 } from "./epic-search.ts";
 
+import {
+  invalidateEpicCapability,
+  probeEpicCapability,
+} from "./epic-capability.ts";
+
 import { createRequestPool } from "./request-pool.ts";
 
 type Api = typeof glabApi;
@@ -136,7 +141,10 @@ export async function listEpics(
   api: Api = glabApi,
   remoteOf = readRemote,
 ): Promise<RpcOutput<typeof listEpicsRpc>> {
-  if (input.refresh) invalidateEpicMetadata(settings, api);
+  if (input.refresh) {
+    invalidateEpicMetadata(settings, api);
+    invalidateEpicCapability(settings, api);
+  }
   if (input.scope) return listScopedEpics(input, settings, api, remoteOf);
   let host = settings.host;
   try {
@@ -251,7 +259,10 @@ async function listScopedEpics(
           `projects/${encodeURIComponent(remote.path)}`,
           settings.glabPath,
         );
-        if (input.refresh) invalidateEpicMetadata(current, api);
+        if (input.refresh) {
+          invalidateEpicMetadata(current, api);
+          invalidateEpicCapability(current, api);
+        }
         if (project.namespace.kind === "group") {
           const groupPath = project.namespace.full_path;
           descendantRoots = [groupPath];
@@ -533,4 +544,19 @@ export async function searchEpicAttachments(
   );
   if (detail.status !== "ok") throw new Error(detail.message);
   return { items: [detail.epic.attachment] };
+}
+
+/** Attachment registration stays static, but unsupported hosts are silent. */
+export async function searchAvailableEpicAttachments(
+  input: RpcInput<typeof searchEpicAttachmentsRpc>,
+  settings: ResolvedSettings,
+  api: Api = glabApi,
+) {
+  const direct = parseEpicReference(input.query);
+  const current = direct?.host ? { ...settings, host: direct.host } : settings;
+  if (
+    (await probeEpicCapability(current, api, direct?.group)) === "unsupported"
+  )
+    return { items: [] };
+  return searchEpicAttachments(input, settings, api);
 }

@@ -2,6 +2,21 @@
 
 ## 0.3.0
 
+- Preserve GraphQL partial results from nonzero glab exits and distinguish HTTP
+  status errors from numbers in URLs, ports or complexity scores.
+- Include workspace ancestor epics and discover accessible subgroup-only roots;
+  report no accessible groups and retain remote-instance authentication errors.
+- Resolve epic and work-item URLs with deployment prefixes; never guess a child
+  epic's source group when its URL is unrecognized.
+- Preserve both list views' filters and scroll containers, clear stale capability
+  notices, isolate edited send prompts by resource type, and show refresh errors
+  alongside cached Epic details.
+- Probe Epic capability by host, hide unsupported Free/CE Epic navigation, and
+  keep attachment search silent there. Epics require GitLab Premium/Ultimate;
+  ambiguous group permissions or network errors do not hide the feature.
+- Add real glab/HTTP integration and React component regressions. Document the
+  legacy REST Epics API deprecation and keep Issues behavior compatible with 0.2.0.
+
 - Fix cold-start complexity handling for glab's nonzero CLI exits as well as
   GraphQL JSON errors. Start with four aliases, recursively bisect over-budget
   batches, and warn only when a single alias still exceeds the server budget.
@@ -12,7 +27,7 @@
 
 - Batch Epic group queries with aliases and bounded concurrency; adapt batches to
   server complexity limits while preserving successful aliases on partial errors.
-- Cache username and top-level group discovery for ten minutes; Refresh clears
+- Cache username and accessible group discovery for ten minutes; Refresh clears
   this metadata without adding a server-side Epic result cache.
 - Fetch independent detail relations concurrently and cancel queued/running
   requests promptly on authentication failures.
@@ -22,14 +37,14 @@
 
 - Add Assigned to me, Created by me and All Epic scopes with the same defaults and
   filters as Issues. Use GraphQL work items for personal filtering, and include
-  descendants of workspace or accessible top-level groups in All.
+  descendants and ancestors of workspace groups, or accessible group coverage in All.
 - Browse assigned epics directly in composer attachments, or search assigned and
   authored epics by keyword, capped at 20 results.
 - Explicitly disable unsupported personal filters and fall back to REST All on
   GitLab versions without GraphQL Epic support.
 
 - Add an Epics view alongside Issues, with search and open/closed/all filters.
-- Discover workspace groups and descendants, or accessible top-level groups for
+- Discover workspace groups, descendants and ancestors, or accessible group coverage for
   instance-wide browsing; show each epic's source group. Keep an optional group
   path for narrowing All.
 - Show epic descriptions, labels, dates, parent and child epics, linked issues and

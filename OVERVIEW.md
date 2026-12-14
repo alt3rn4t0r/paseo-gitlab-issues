@@ -53,8 +53,9 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 The Epics view uses the same scope labels, state filters and initial scope as
 Issues: All in a workspace, Assigned to me on the standalone screen. Personal
 scopes search your accessible groups and descendants on the configured host.
-All uses the workspace's GitLab group and descendants, or accessible top-level
-groups outside a GitLab workspace. An optional group path can narrow All.
+All includes the workspace's GitLab group, descendants and ancestor groups'
+own epics. Outside a GitLab workspace it covers accessible groups, including
+subgroups whose parents are inaccessible. An optional group path can narrow All.
 Results show their source group and are merged by update time without duplicates.
 
 Read dates, labels, parent/child epics, linked issues and discussion. Parent links
@@ -65,9 +66,19 @@ references also work. Browse results attach a work-item snapshot; exact referenc
 and the detail send workflow include REST relationship summaries. The send dialog
 also includes discussion notes. Choose a project explicitly for a new agent.
 
+Epics require GitLab Premium or Ultimate. Confirmed unsupported Free/CE instances
+automatically hide the Epic switch and view, and Epic attachment search stays
+silent. Probes run asynchronously, are cached per host for ten minutes and can be
+retested with Refresh. One inaccessible group or network failure does not hide
+Epics for the entire host. Issues retains its upstream behavior.
+
 Personal filters require GraphQL Epic work-item support. If unavailable, the UI
 names and disables the unsupported filters and falls back to REST All with an
 explicit notice. Unsupported REST endpoints also report unavailability. Details
 still require REST Epic access. Pagination is bounded with incomplete-data
 warnings, and descriptions are capped at 20,000 characters. This uses the existing
 glab login; tokens are not stored by the plugin.
+
+The REST Epics API was deprecated in GitLab 17.0 and is scheduled for removal in
+API v5. Lists use GraphQL work items; details currently require the legacy REST
+API, so a future detail migration is needed when it is removed.

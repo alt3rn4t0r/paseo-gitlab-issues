@@ -38,10 +38,14 @@ export function EpicDetail({
   const get = useRpc(getEpicRpc);
   const result = useQuery({
     queryKey: ["gitlab-epic", target.host, target.group, target.iid],
-    queryFn: () => get(target),
+    queryFn: async () => {
+      const response = await get(target);
+      if (response.status !== "ok") throw new Error(response.message);
+      return response;
+    },
     staleTime: 30_000,
   });
-  const data = result.data?.status === "ok" ? result.data : null;
+  const data = result.data ?? null;
   const text = { color: theme.colors.foregroundMuted, fontSize: 12 };
   if (!data)
     return (
@@ -52,11 +56,7 @@ export function EpicDetail({
         ) : (
           <>
             <Text style={text}>
-              {result.isError
-                ? errorMessage(result.error)
-                : result.data && "message" in result.data
-                  ? result.data.message
-                  : "Epic not found."}
+              {result.isError ? errorMessage(result.error) : "Epic not found."}
             </Text>
             <Chip
               theme={theme}
@@ -97,6 +97,14 @@ export function EpicDetail({
           onPress={() => void result.refetch()}
         />
       </View>
+      {result.isError ? (
+        <Text
+          accessibilityRole="alert"
+          style={{ color: theme.colors.statusDanger }}
+        >
+          Refresh failed: {errorMessage(result.error)}
+        </Text>
+      ) : null}
       <Text
         selectable
         style={{

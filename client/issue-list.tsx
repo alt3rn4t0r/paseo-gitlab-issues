@@ -38,6 +38,7 @@ interface IssueListProps extends PluginHostProps {
   onOpen: (issue: Issue) => void;
   /** The issue shown in the detail view, highlighted in the list. */
   selectedId?: string | null;
+  onRefreshMetadata?: () => void;
 }
 
 function useDebounced<T>(value: T, delayMs: number): T {
@@ -49,7 +50,7 @@ function useDebounced<T>(value: T, delayMs: number): T {
   return debounced;
 }
 
-export function IssueList({ theme, layout, directory, onOpen, selectedId }: IssueListProps) {
+export function IssueList({ theme, layout, directory, onOpen, selectedId, onRefreshMetadata }: IssueListProps) {
   const listIssues = useRpc(listIssuesRpc);
   const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
   const [state, setState] = useState<IssueState>("opened");
@@ -104,7 +105,7 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
           state={state}
           onState={setState}
           refreshing={issues.isFetching}
-          onRefresh={() => void issues.refetch()}
+          onRefresh={() => { onRefreshMetadata?.(); void issues.refetch(); }}
           header={header}
         />
       ) : null}

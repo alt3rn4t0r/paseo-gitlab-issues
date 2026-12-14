@@ -261,3 +261,15 @@ export const epicAttachments = defineAttachmentSource({
   searchPlaceholder: "Search your epics, or paste an epic URL or group&123",
   search: searchEpicAttachmentsRpc,
 });
+
+export const epicCapabilityRpc = defineRpc({
+  name: "gitlab.epics.capability",
+  input: z.object({
+    directory: z.string().optional(),
+    refresh: z.boolean().optional(),
+  }),
+  output: z.object({
+    host: z.string(),
+    status: z.enum(["supported", "unsupported", "unknown"]),
+  }),
+});

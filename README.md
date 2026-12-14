@@ -32,12 +32,13 @@ state filters (**Open**, **Closed**, **All**), search and label presentation. Th
 initial scope matches Issues: **All** in a workspace, **Assigned to me** on the
 standalone screen.
 
-Personal scopes query the current user and accessible top-level groups through
+Personal scopes query the current user and accessible groups through
 GitLab, then search Epic work items including descendants. They use the
 configured GitLab host independently of the workspace remote. Results from all
-groups are merged, deduplicated and sorted by update time. **All** uses the GitLab
-workspace's group and descendants; outside a GitLab workspace it merges accessible
-top-level groups. An optional group path can narrow **All** without being required
+groups are merged, deduplicated and sorted by update time. **All** uses the GitLab workspace's group, its descendants and all ancestor
+groups; ancestors contribute their own epics without pulling in sibling groups.
+Outside a GitLab workspace it uses a minimal cover of accessible groups, including
+subgroups whose parents are not accessible. An optional group path can narrow **All** without being required
 for normal browsing. Every scope supports state and keyword filters.
 
 Epic requests batch group/scope queries into GraphQL aliases, with four
@@ -50,6 +51,9 @@ client freshness window. An inaccessible alias leaves a warning and preserves
 other groups' results. Detail relations share bounded concurrency, and
 authentication failures cancel queued and running requests.
 
+Issue/Epic lists retain independent filters and scroll positions when switching.
+Custom send prompts are remembered only after editing, separately by resource
+type. Epic refresh failures keep the last successful detail visible with an error.
 Both views share one header component: search first, then Scope, State and
 Refresh in that order. On narrow panels each segmented control wraps as a whole
 group. Optional group input and notices remain below the filters. Scope and
@@ -75,17 +79,38 @@ at most 20 results. It also accepts an epic URL such as
 Browsing results attach the work-item snapshot; an exact URL/reference or sending
 from the detail view includes the full REST relationship summary.
 
-Assigned/created scopes require GitLab's GraphQL Epic work-item filters. On older
-versions or instances without this capability, the view explicitly reports which
-filters are unavailable, disables them, and shows **All** using the REST Epics API
-when available. Unsupported REST access produces an unavailable message instead
-of an empty success. Personal namespaces do not have epics. Authentication errors
-remain visible and do not change your glab login.
+### GitLab version and license requirements
+
+Epics require **GitLab Premium or Ultimate**, on GitLab.com or self-managed GitLab.
+On Free/CE instances or free GitLab.com groups with confirmed missing Epic
+capability, the plugin automatically hides the Issues/Epics switch and Epic view.
+Epic attachment search returns no results without an error. Issues keeps its
+upstream behavior, including hiding the All scope outside a workspace.
+
+Capability is checked asynchronously and cached for ten minutes per host and
+configured glab path; group-specific verdicts are kept separate on mixed-tier
+hosts such as GitLab.com. Refresh invalidates the probe. A single inaccessible group
+is not treated as proof that an entire instance lacks Epics. The probe checks
+other accessible groups; generic permission denials and network failures remain
+inconclusive and do not hide Epics or block Issues. Mixed-tier hosts remain enabled
+when an accessible group supports Epics.
+
+Assigned/created scopes require GraphQL Epic work-item filters. Older licensed
+instances with REST Epic support keep the Epic view but explicitly report and
+disable unavailable personal filters. Authentication errors remain visible and
+are never replaced with data from another configured host.
+
+Lists use GraphQL work items; details and exact-reference attachments use the
+legacy REST Epics API. [GitLab deprecated the REST Epics API in 17.0](https://docs.gitlab.com/api/epics/)
+and plans to remove it in API v5, recommending Work Items APIs for newer versions.
+An instance can support GraphQL listing while REST details are unavailable. A
+future migration of the detail API will be necessary when that REST API is removed.
 
 Limitations:
 
-- Scope **All** includes the selected workspace group and its descendants. Personal
-  scopes and standalone **All** search accessible top-level groups and descendants.
+- Scope **All** includes the workspace group, its descendants and every accessible
+  ancestor group's own epics. Personal scopes and standalone **All** search a
+  minimal cover of accessible groups and descendants, including subgroup-only access.
   Parent/child navigation can cross unrelated groups.
 - Each Epic collection is capped at 1,000 entries, with an explicit warning if
   the limit is reached. The fallback parent scan uses the same bound across
@@ -122,6 +147,8 @@ paseo plugin install "$PWD"
 ```
 
 After editing: `npm run typecheck && npm test && paseo plugin reload gitlab-issues`.
+The component regression tests use Node 22.15+ module hooks to transpile TSX and
+React test renderer; production client modules remain bundled by Paseo.
 
 Screenshots in `assets/` come from a demo daemon with made-up data, see [demo/README.md](demo/README.md).
 
