@@ -1,8 +1,17 @@
-import { useAgents, useComposers, type PluginHostNavigationActions } from "@getpaseo/plugin/client";
+import {
+  useAgents,
+  useComposers,
+  type PluginHostNavigationActions,
+} from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { View } from "react-native";
-import { ATTACHMENT_SOURCE_ID, type Comment, type Issue } from "../shared/gitlab";
+import {
+  ATTACHMENT_SOURCE_ID,
+  EPIC_ATTACHMENT_SOURCE_ID,
+  type Comment,
+  type Issue,
+} from "../shared/gitlab";
 import { SendDialog } from "./send-dialog";
 import { Chip, type Theme } from "./ui-kit";
 
@@ -48,14 +57,26 @@ export function SendToChat({
       toast.error("Open an agent chat first.");
       return;
     }
-    composer.addAttachment({ sourceId: ATTACHMENT_SOURCE_ID, item: issue.attachment });
+    composer.addAttachment({
+      sourceId:
+        issue.attachment.resourceType === "gitlab-epic"
+          ? EPIC_ATTACHMENT_SOURCE_ID
+          : ATTACHMENT_SOURCE_ID,
+      item: issue.attachment,
+    });
     await composer.focus();
     toast.show(`Attached ${issue.reference}`, { variant: "success" });
   }
 
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      <Chip theme={theme} primary icon="SendHorizontal" label="Send to agent…" onPress={() => setDialog(true)} />
+      <Chip
+        theme={theme}
+        primary
+        icon="SendHorizontal"
+        label="Send to agent…"
+        onPress={() => setDialog(true)}
+      />
       <Chip
         theme={theme}
         icon="Paperclip"

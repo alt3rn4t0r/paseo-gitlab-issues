@@ -47,3 +47,41 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 - A workspace has one issue tab. Picking another issue in the panel replaces it.
 - The screen and the attachment picker use one GitLab host at a time.
 - Repositories hosted on GitHub or Bitbucket are reported as not GitLab.
+
+## Epics
+
+The Epics view uses the same scope labels, state filters and initial scope as
+Issues: All in a workspace, Assigned to me on the standalone screen. Personal
+scopes search your accessible groups and descendants on the configured host.
+All includes the workspace's GitLab group, descendants and ancestor groups'
+own epics. Outside a GitLab workspace it covers accessible groups, including
+subgroups whose parents are inaccessible. An optional group path can narrow All.
+Results show their source group and are merged by update time without duplicates.
+
+Read dates, labels, parent/child epics, linked issues and discussion. Parent links
+can cross unrelated groups. Linked issues open in the existing issue view.
+The GitLab epic attachment picker lists assigned epics by default; keywords search
+assigned and authored epics, capped at 20 results. Exact URLs and `group&123`
+references also work. Browse results attach a work-item snapshot; exact references
+and the detail send workflow include REST relationship summaries. The send dialog
+also includes discussion notes. Choose a project explicitly for a new agent.
+
+Epics requires GitLab Premium or Ultimate. Only confirmed Community Edition (CE)
+evidence from instance metadata/version hides the Epic switch and view. EE,
+including free groups, always keeps Epics visible and displays a licensing/access
+explanation when its APIs are unavailable. Unknown edition and metadata failures
+also keep the feature visible without blocking Issues. Edition probes are cached
+by host and glab path for ten minutes; both views' Refresh buttons retest them.
+Issues retains its upstream behavior. Member groups are discovered before public
+groups, and truncation is reported independently of edition detection.
+
+Personal filters require GraphQL Epic work-item support. If unavailable, the UI
+names and disables the unsupported filters and falls back to REST All with an
+explicit notice. Unsupported REST endpoints also report unavailability. Details
+still require REST Epic access. Pagination is bounded with incomplete-data
+warnings, and descriptions are capped at 20,000 characters. This uses the existing
+glab login; tokens are not stored by the plugin.
+
+The REST Epics API was deprecated in GitLab 17.0 and is scheduled for removal in
+API v5. Lists use GraphQL work items; details currently require the legacy REST
+API, so a future detail migration is needed when it is removed.

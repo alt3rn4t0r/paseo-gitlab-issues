@@ -91,18 +91,19 @@ export function Segmented<Value extends string>({
   onChange,
 }: {
   theme: Theme;
-  options: { value: Value; label: string }[];
+  options: { value: Value; label: string; disabled?: boolean }[];
   value: Value;
   onChange: (value: Value) => void;
 }) {
   return (
-    <View style={{ flexDirection: "row", gap: 4 }}>
+    <View style={{ flexDirection: "row", flexShrink: 0, gap: 4 }}>
       {options.map((option) => (
         <Chip
           key={option.value}
           theme={theme}
           label={option.label}
           selected={option.value === value}
+          disabled={option.disabled}
           onPress={() => onChange(option.value)}
         />
       ))}

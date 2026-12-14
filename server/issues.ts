@@ -9,8 +9,8 @@ import type {
   matchProjectsRpc,
   searchAttachmentsRpc,
 } from "../shared/gitlab";
-import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab";
-import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote";
+import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab.ts";
+import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote.ts";
 
 export interface ResolvedSettings {
   host: string;
@@ -19,17 +19,17 @@ export interface ResolvedSettings {
 
 const PAGE_SIZE = 50;
 
-async function readRemote(directory: string): Promise<GitLabRemote> {
+export async function readRemote(directory: string): Promise<GitLabRemote> {
   const remoteUrl = await gitOutput(directory, ["remote", "get-url", "origin"]).catch(async () => {
     const remotes = (await gitOutput(directory, ["remote"])).split("\n").filter(Boolean);
-    if (!remotes.length) throw new GlabError("other", "This workspace has no Git remote.");
+    if (!remotes.length) throw new GlabError("not_gitlab", "This workspace has no Git remote.");
     return gitOutput(directory, ["remote", "get-url", remotes[0]]);
   });
   const remote = parseRemoteUrl(remoteUrl);
   if (!remote)
-    throw new GlabError("other", `Cannot read a GitLab project from the remote "${remoteUrl}".`);
+    throw new GlabError("not_gitlab", `Cannot read a GitLab project from the remote "${remoteUrl}".`);
   if (/(^|\.)github\.com$|(^|\.)bitbucket\.org$/.test(remote.host)) {
-    throw new GlabError("other", `This workspace's remote is on ${remote.host}, not GitLab.`);
+    throw new GlabError("not_gitlab", `This workspace's remote is on ${remote.host}, not GitLab.`);
   }
   return remote;
 }
@@ -47,7 +47,7 @@ function query(params: Record<string, string | number | undefined>): string {
   return search.toString();
 }
 
-function failure(error: unknown, host: string) {
+export function failure(error: unknown, host: string) {
   if (error instanceof GlabError && error.kind === "auth") {
     return { status: "needs_login" as const, host: error.host ?? host, message: error.message };
   }

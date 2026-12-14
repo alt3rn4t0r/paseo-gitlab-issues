@@ -2,7 +2,7 @@
  * Pure helpers of the client: no React, React Native or Paseo client imports, so Node tests can
  * import this file directly.
  */
-import type { Comment, Issue } from "../shared/gitlab";
+import type { Comment, Issue, Scope, IssueState } from "../shared/gitlab";
 
 /** The fields of a Paseo provider snapshot entry this plugin reads. */
 export interface ProviderEntry {
@@ -172,4 +172,19 @@ export function relativeTime(value: string, now = Date.now()): string {
   if (days < 7) return `${days} d`;
   if (days < 35) return `${Math.round(days / 7)} w`;
   return date.toLocaleDateString();
+}
+
+
+export const ISSUE_SCOPES: { value: Scope; label: string }[] = [
+  { value: "assigned_to_me", label: "Assigned to me" },
+  { value: "created_by_me", label: "Created by me" },
+  { value: "all", label: "All" },
+];
+export const ISSUE_STATES: { value: IssueState; label: string }[] = [
+  { value: "opened", label: "Open" },
+  { value: "closed", label: "Closed" },
+  { value: "all", label: "All" },
+];
+export function defaultIssueScope(directory?: string): Scope {
+  return directory ? "all" : "assigned_to_me";
 }

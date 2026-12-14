@@ -1,7 +1,7 @@
 {
   "id": "gitlab-issues",
   "name": "GitLab issues",
-  "description": "Browse GitLab issues and send them to an agent",
+  "description": "Browse GitLab issues and epics and send them to an agent",
   "media": [
     "assets/issue-details.png",
     "assets/issue-beside-chat.png",

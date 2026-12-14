@@ -39,10 +39,8 @@ function isChat(agent: { background: boolean; status: string }): boolean {
 
 /** What the dialog launched with last, offered again next time while the host still has it. */
 let lastConfiguration: Configuration | null = null;
-let lastPrompt: string | null = null;
 
-const DEFAULT_PROMPT =
-  "Read the GitLab issue below, investigate it and give me ways to address it.";
+import { promptMemory } from "./prompt-memory";
 
 function issueAttachment(issue: Issue, comments: readonly Comment[] | null) {
   return {
@@ -53,7 +51,8 @@ function issueAttachment(issue: Issue, comments: readonly Comment[] | null) {
     externalResource: {
       provider: "gitlab",
       providerLabel: "GitLab",
-      resourceType: "issue",
+      resourceType:
+        issue.attachment.resourceType === "gitlab-epic" ? "epic" : "issue",
       id: issue.id,
       identifier: issue.reference,
       title: issue.title,
@@ -89,12 +88,16 @@ export function SendDialog({
   navigation,
   onClose,
 }: SendDialogProps) {
+  const isEpic = issue.attachment.resourceType === "gitlab-epic";
   const paseo = usePaseo();
   const toast = useToast();
   const matchProjects = useRpc(matchProjectsRpc);
   const [target, setTarget] = useState<Target>("new");
   const [picker, setPicker] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState(lastPrompt ?? DEFAULT_PROMPT);
+  const [prompt, setPrompt] = useState(() =>
+    promptMemory.initial(issue.attachment.resourceType),
+  );
+  const promptEdited = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modelQuery, setModelQuery] = useState("");
@@ -110,7 +113,10 @@ export function SendDialog({
     where: (agent) => isChat(agent) && agent.workspaceId !== workspaceId,
     orderBy: ["lastActivityAt", "desc"],
   });
-  const chats = useMemo(() => [...here, ...elsewhere].slice(0, 12), [here, elsewhere]);
+  const chats = useMemo(
+    () => [...here, ...elsewhere].slice(0, 12),
+    [here, elsewhere],
+  );
   const [agentId, setAgentId] = useState<string | null>(null);
   const chosenAgentId = agentId ?? chats[0]?.id ?? null;
 
@@ -154,10 +160,14 @@ export function SendDialog({
   // Only a project whose remote is the issue's is picked for the user; any other must be chosen.
   const project =
     projects.data?.find((entry) => entry.id === projectId) ??
-    projects.data?.find((entry) => entry.matched && entry.id === workspaceProjectId) ??
+    projects.data?.find(
+      (entry) => entry.matched && entry.id === workspaceProjectId,
+    ) ??
     projects.data?.find((entry) => entry.matched) ??
     null;
-  const noMatch = projects.data !== undefined && !projects.data.some((entry) => entry.matched);
+  const noMatch =
+    projects.data !== undefined &&
+    !projects.data.some((entry) => entry.matched);
 
   const canUseThisWorkspace =
     workspaceId !== null && project?.id === workspaceProjectId;
@@ -232,7 +242,9 @@ export function SendDialog({
       ? chosenAgentId !== null
       : configuration !== null && project !== null);
 
-  const created = useRef<{ place: string; handle: WorkspaceHandle } | null>(null);
+  const created = useRef<{ place: string; handle: WorkspaceHandle } | null>(
+    null,
+  );
   const close = () => {
     if (!sending) onClose();
   };
@@ -241,7 +253,11 @@ export function SendDialog({
     if (!ready) return;
     setSending(true);
     setError(null);
-    lastPrompt = prompt;
+    promptMemory.remember(
+      issue.attachment.resourceType,
+      prompt,
+      promptEdited.current,
+    );
     const attachments = [issueAttachment(issue, comments)];
     try {
       if (target === "existing" && chosenAgentId) {
@@ -317,7 +333,7 @@ export function SendDialog({
 
   return (
     <Modal
-      title="Send issue to an agent"
+      title={isEpic ? "Send epic to an agent" : "Send issue to an agent"}
       open
       onOpenChange={(open) => !open && close()}
     >
@@ -431,8 +447,9 @@ export function SendDialog({
 
         {target === "new" && noMatch && !project ? (
           <Text style={{ color: theme.colors.statusWarning, fontSize: 12 }}>
-            No local project has {issue.projectPath} as a Git remote. Choose the project the agent
-            should work in.
+            {isEpic
+              ? "An epic can span several projects. Choose the project the agent should work in."
+              : `No local project has ${issue.projectPath} as a Git remote. Choose the project the agent should work in.`}
           </Text>
         ) : null}
         {target === "new" && projects.isError ? (
@@ -443,9 +460,12 @@ export function SendDialog({
 
         <TextInput
           value={prompt}
-          onChangeText={setPrompt}
+          onChangeText={(value) => {
+            promptEdited.current = true;
+            setPrompt(value);
+          }}
           multiline
-          placeholder="What should the agent do with this issue?"
+          placeholder={`What should the agent do with this ${isEpic ? "epic" : "issue"}?`}
           placeholderTextColor={muted}
           accessibilityLabel="Message"
           style={{
@@ -463,11 +483,12 @@ export function SendDialog({
           <Icon name="Paperclip" size={12} color={muted} />
           <Text style={{ color: muted, fontSize: 12 }} numberOfLines={1}>
             Attached: {issue.reference}, description
+            {isEpic ? ", child epics and linked issues" : ""}
             {commentsLoading
               ? " (loading comments…)"
               : comments?.length
-              ? ` and ${comments.length} comment${comments.length === 1 ? "" : "s"}`
-              : ""}
+                ? ` and ${comments.length} comment${comments.length === 1 ? "" : "s"}`
+                : ""}
           </Text>
         </View>
 
@@ -516,8 +537,8 @@ export function SendDialog({
                   : !project
                     ? "Choose a project first"
                     : providers === null
-                    ? "Loading agents…"
-                    : "No agent available"
+                      ? "Loading agents…"
+                      : "No agent available"
               }
             >
               {(providers ?? []).flatMap((entry) =>
@@ -607,7 +628,9 @@ export function SendDialog({
         ) : null}
 
         {providerError && target === "new" ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{providerError}</Text>
+          <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>
+            {providerError}
+          </Text>
         ) : null}
         {error ? (
           <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>
@@ -624,7 +647,12 @@ export function SendDialog({
           }}
         >
           {sending ? <ActivityIndicator size="small" color={muted} /> : null}
-          <Chip theme={theme} label="Cancel" disabled={sending} onPress={close} />
+          <Chip
+            theme={theme}
+            label="Cancel"
+            disabled={sending}
+            onPress={close}
+          />
           <Chip
             theme={theme}
             primary

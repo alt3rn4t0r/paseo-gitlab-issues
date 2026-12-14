@@ -44,3 +44,24 @@
   - `+` → GitLab issues → #142, then the New Agent tab
 - `assets/send-to-agent.png` — "Send to agent…" dialog over #142
 - `assets/login.png` — from 2026-12-03, the form is unchanged
+
+## Epic fixtures
+
+The fake `glab` also serves `acme` and its subgroup `acme/commerce`.
+Use the standalone **Epics** view with `acme/commerce` to verify ancestor rows,
+then open `acme&15` for a parent, a child in a subgroup, linked issues in two
+projects and discussion. `community` simulates a 403 for epics. No API requests
+leave the demo process. Use a persistent directory for the demo home and fixture
+repositories on machines where `/tmp` is memory-backed.
+
+Verify open/closed filtering and search, parent/child navigation, linked issue
+navigation, the send dialog, and the **GitLab epic** attachment picker. Check a
+wide view and a compact view, including dark theme. Do not send a test message
+to a real agent; inspect the dialog and attachment preview instead.
+
+
+The GraphQL fixture reports the current user dynamically to the plugin and
+supports Assigned to me, Created by me, All, state and keyword filters. Check
+that workspace default scope is All and standalone default is Assigned to me.
+Use optional group `community` with All to exercise capability fallback. Empty
+and keyword attachment searches also run entirely against fixtures.
