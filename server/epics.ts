@@ -230,6 +230,7 @@ async function listScopedEpics(
   const warnings: string[] = [];
   let current = settings;
   let roots: string[] | undefined;
+  let descendantRoots: string[] | undefined;
   async function allRoots() {
     if (roots) return roots;
     if (input.group?.trim()) return (roots = [input.group.trim()]);
@@ -237,36 +238,40 @@ async function listScopedEpics(
       let remote: Awaited<ReturnType<typeof readRemote>> | null = null;
       try {
         remote = await remoteOf(input.directory);
-      } catch {
-        /* Non-GitLab workspace: use accessible groups. */
+      } catch (error) {
+        if (!(error instanceof GlabError) || error.kind !== "not_gitlab")
+          throw error;
       }
       if (remote) {
-        try {
-          const project = await api<{
-            namespace: { kind: string; full_path: string };
-          }>(
-            remote.host,
-            `projects/${encodeURIComponent(remote.path)}`,
-            settings.glabPath,
+        current = { ...settings, host: remote.host };
+        const project = await api<{
+          namespace: { kind: string; full_path: string };
+        }>(
+          remote.host,
+          `projects/${encodeURIComponent(remote.path)}`,
+          settings.glabPath,
+        );
+        if (input.refresh) invalidateEpicMetadata(current, api);
+        if (project.namespace.kind === "group") {
+          const groupPath = project.namespace.full_path;
+          descendantRoots = [groupPath];
+          const ancestors = await groups(
+            api,
+            current.host,
+            groupPath,
+            current.glabPath,
+            warnings,
           );
-          current = { ...settings, host: remote.host };
-          if (input.refresh) invalidateEpicMetadata(current, api);
-          if (project.namespace.kind === "group")
-            return (roots = [project.namespace.full_path]);
-          warnings.push(
-            "This project belongs to a personal namespace; showing your accessible groups.",
-          );
-        } catch (error) {
-          if (
-            !(error instanceof GlabError) ||
-            !["auth", "forbidden", "not_found"].includes(error.kind) ||
-            (error.kind === "auth" && remote.host === settings.host)
-          )
-            throw error;
-          warnings.push(
-            "The workspace remote is unavailable through glab; showing groups on the configured GitLab host.",
-          );
+          return (roots = [
+            ...new Set([
+              groupPath,
+              ...ancestors.map((ancestor) => ancestor.full_path),
+            ]),
+          ]);
         }
+        warnings.push(
+          "This project belongs to a personal namespace; showing your accessible groups.",
+        );
       }
     }
     return (roots = await accessibleEpicGroups(current, api, warnings));
@@ -281,6 +286,7 @@ async function listScopedEpics(
           state: input.state,
           search: input.search,
           roots,
+          descendantRoots,
         },
         current,
         api,
@@ -307,7 +313,10 @@ async function listScopedEpics(
         const params = new URLSearchParams({
           state: input.state,
           search: input.search.trim(),
-          include_descendant_groups: "true",
+          include_descendant_groups:
+            descendantRoots && !descendantRoots.includes(root)
+              ? "false"
+              : "true",
           include_ancestor_groups: "false",
           order_by: "updated_at",
           sort: "desc",

@@ -32,11 +32,13 @@ type QueryInput = {
   search: string;
   limit?: number;
   roots?: string[];
+  descendantRoots?: string[];
 };
 export interface EpicQueryPage {
   group: string;
   scope: Scope;
   after: string | null;
+  includeDescendants?: boolean;
 }
 interface GraphqlError {
   message: string;
@@ -130,10 +132,11 @@ function workItemsField(
   search: string,
   first: number,
   after: string | null,
+  includeDescendants = true,
 ) {
   const args = [
     "types:[EPIC]",
-    "includeDescendants:true",
+    `includeDescendants:${includeDescendants}`,
     "sort:UPDATED_DESC",
     `first:${first}`,
   ];
@@ -170,7 +173,7 @@ export function epicWorkItemsBatchQuery(
   search: string,
   first: number,
 ) {
-  return `query { currentUser { username } ${pages.map((page, index) => `g${index}: ${workItemsField(page.group, username, page.scope, state, search, first, page.after)}`).join("\n")} }`;
+  return `query { currentUser { username } ${pages.map((page, index) => `g${index}: ${workItemsField(page.group, username, page.scope, state, search, first, page.after, page.includeDescendants ?? true)}`).join("\n")} }`;
 }
 async function currentUsername(
   settings: ResolvedSettings,
@@ -250,6 +253,18 @@ export function mergeEpics(epics: Epic[], limit?: number): Epic[] {
   return limit === undefined ? sorted : sorted.slice(0, limit);
 }
 
+/** Keep an accessible subgroup when its parent is not accessible to this user. */
+export function minimalGroupCoverage(paths: string[]): string[] {
+  const sorted = [...new Set(paths)].sort(
+    (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
+  );
+  const roots: string[] = [];
+  for (const path of sorted)
+    if (!roots.some((root) => path === root || path.startsWith(root + "/")))
+      roots.push(path);
+  return roots;
+}
+
 /** Cache discovery, never Epic result data. Failed loads expire immediately. */
 export async function accessibleEpicGroups(
   settings: ResolvedSettings,
@@ -266,15 +281,19 @@ export async function accessibleEpicGroups(
       for (let page = 1; page <= 10; page++) {
         const groups = await transport<{ full_path: string }[]>(
           settings.host,
-          `groups?top_level_only=true&min_access_level=10&per_page=100&page=${page}`,
+          `groups?all_available=true&per_page=100&page=${page}`,
           settings.glabPath,
         );
         for (const group of groups) roots.add(group.full_path);
         if (groups.length < 100) break;
         if (page === 10)
-          notices.push("Only the first 1,000 top-level groups were searched.");
+          notices.push("Only the first 1,000 accessible groups were searched.");
       }
-      return { roots: [...roots], warnings: notices };
+      if (!roots.size)
+        notices.push(
+          "No accessible GitLab groups were found. Check group access or choose a group.",
+        );
+      return { roots: minimalGroupCoverage([...roots]), warnings: notices };
     },
     (entry) => {
       cache.groups = entry;
@@ -322,13 +341,14 @@ export async function searchEpics(
       group,
       scope,
       after: null,
+      includeDescendants: input.descendantRoots
+        ? input.descendantRoots.includes(group)
+        : true,
       page: 1,
       seen: new Set<string>(),
     })),
   );
-  async function batch(
-    jobs: PageJob[],
-  ): Promise<
+  async function batch(jobs: PageJob[]): Promise<
     {
       job: PageJob;
       connection: Connection<EpicWorkItem> | null;

@@ -22,14 +22,14 @@ const PAGE_SIZE = 50;
 export async function readRemote(directory: string): Promise<GitLabRemote> {
   const remoteUrl = await gitOutput(directory, ["remote", "get-url", "origin"]).catch(async () => {
     const remotes = (await gitOutput(directory, ["remote"])).split("\n").filter(Boolean);
-    if (!remotes.length) throw new GlabError("other", "This workspace has no Git remote.");
+    if (!remotes.length) throw new GlabError("not_gitlab", "This workspace has no Git remote.");
     return gitOutput(directory, ["remote", "get-url", remotes[0]]);
   });
   const remote = parseRemoteUrl(remoteUrl);
   if (!remote)
-    throw new GlabError("other", `Cannot read a GitLab project from the remote "${remoteUrl}".`);
+    throw new GlabError("not_gitlab", `Cannot read a GitLab project from the remote "${remoteUrl}".`);
   if (/(^|\.)github\.com$|(^|\.)bitbucket\.org$/.test(remote.host)) {
-    throw new GlabError("other", `This workspace's remote is on ${remote.host}, not GitLab.`);
+    throw new GlabError("not_gitlab", `This workspace's remote is on ${remote.host}, not GitLab.`);
   }
   return remote;
 }

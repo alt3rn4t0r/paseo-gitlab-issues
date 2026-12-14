@@ -17,6 +17,7 @@ export type GlabErrorKind =
   | "not_found"
   | "forbidden"
   | "complexity"
+  | "not_gitlab"
   | "other";
 
 export class GlabError extends Error {

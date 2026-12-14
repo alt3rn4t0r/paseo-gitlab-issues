@@ -197,7 +197,7 @@ test("cursor pagination completes group results without assuming a single page",
   assert.equal(result.epics.length, 2);
 });
 
-test("All in a GitLab workspace queries only its namespace and includes descendants", async () => {
+test("All in a GitLab workspace includes its namespace and ancestor groups", async () => {
   const calls: string[] = [];
   const api = fake((endpoint, fields) => {
     calls.push(endpoint);
@@ -205,8 +205,16 @@ test("All in a GitLab workspace queries only its namespace and includes descenda
       return { namespace: { kind: "group", full_path: "team/sub" } };
     if (fields.query === "query { currentUser { username } }")
       return { data: { currentUser: { username: "alice" } } };
-    assert.ok(fields.query.includes('group(fullPath:"team/sub")'));
-    assert.ok(fields.query.includes("includeDescendants:true"));
+    if (endpoint === "groups/team%2Fsub")
+      return { id: 10, full_path: "team/sub", parent_id: 1 };
+    if (endpoint === "groups/1")
+      return { id: 1, full_path: "team", parent_id: null };
+    if (fields.query.includes('fullPath:"team/sub"'))
+      assert.ok(fields.query.includes("includeDescendants:true"));
+    else {
+      assert.ok(fields.query.includes('fullPath:"team"'));
+      assert.ok(fields.query.includes("includeDescendants:false"));
+    }
     assert.ok(!fields.query.includes("assigneeUsernames:"));
     return connection([item()]);
   });
@@ -253,7 +261,7 @@ test("All outside a GitLab workspace automatically merges accessible top-level g
       return connection([item()]);
     }),
     async () => {
-      throw new Error("Not GitLab");
+      throw new GlabError("not_gitlab", "Not GitLab");
     },
   );
   assert.equal(result.status, "ok");
