@@ -13,7 +13,7 @@ export function registerClientLoader() {
     const agent={id:"chat",workspaceId:null,title:"Test chat",provider:"test",status:"idle",background:false,lastActivityAt:"2026-12-01"};
     const paseo={projects:{list:async()=>({projects:[]})},agents:{ref:()=>({send:async()=>{}})},providers:{snapshot:async()=>({entries:[]}),subscribe:()=>()=>{}}};
     export const useRpc=(rpc)=>async(input)=>globalThis.__clientRpc?.(rpc,input)??({status:"ok",host:"gitlab.example.com",project:null,issues:[],epics:[],warnings:[]});
-    export const useSettings=()=>({status:"ready",values:{host:"gitlab.example.com",glabPath:""}});
+    export const useSettings=()=>({status:"ready",values:globalThis.__clientSettings??{host:"gitlab.example.com",glabPath:""}});
     export const openExternalUrl=async()=>{};
     export const usePaseo=()=>paseo;
     export const useAgents=(options)=>options.where(agent)?[agent]:[];

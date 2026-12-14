@@ -82,18 +82,24 @@ from the detail view includes the full REST relationship summary.
 ### GitLab version and license requirements
 
 Epics require **GitLab Premium or Ultimate**, on GitLab.com or self-managed GitLab.
-On Free/CE instances or free GitLab.com groups with confirmed missing Epic
-capability, the plugin automatically hides the Issues/Epics switch and Epic view.
-Epic attachment search returns no results without an error. Issues keeps its
-upstream behavior, including hiding the All scope outside a workspace.
+The switch and view are hidden only with explicit **Community Edition (CE)**
+evidence: `/metadata` returns `enterprise: false`, or a valid fallback `/version`
+response has no `-ee` suffix. If metadata fails or the edition is unknown, Epics
+stays visible. No group enumeration, permission denial, missing GraphQL field,
+license error or empty result can hide the feature.
 
-Capability is checked asynchronously and cached for ten minutes per host and
-configured glab path; group-specific verdicts are kept separate on mixed-tier
-hosts such as GitLab.com. Refresh invalidates the probe. A single inaccessible group
-is not treated as proof that an entire instance lacks Epics. The probe checks
-other accessible groups; generic permission denials and network failures remain
-inconclusive and do not hide Epics or block Issues. Mixed-tier hosts remain enabled
-when an accessible group supports Epics.
+**EE always displays Epics**, including free GitLab.com groups. If an Epic API is
+unavailable because of licensing or group access, its view displays a normal
+Premium/Ultimate explanation without affecting Issues. Confirmed CE attachment
+search returns no Epic results without an error. Issues keeps its upstream
+behavior, including hiding the All scope outside a workspace.
+
+Edition results are cached for ten minutes by host and configured glab path; the
+client query uses the same identity. Refresh in either Issues or Epics forces the
+same edition query to refresh. Metadata network/permission failures are unknown,
+so they never hide Epics or block Issues. Group discovery is independent of edition
+and reserves its bounded budget for member groups before other public/accessible
+groups. Truncated discovery produces an explicit warning.
 
 Assigned/created scopes require GraphQL Epic work-item filters. Older licensed
 instances with REST Epic support keep the Epic view but explicitly report and

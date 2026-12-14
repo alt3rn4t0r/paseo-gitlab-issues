@@ -41,10 +41,13 @@ const queryClient = () => {
       queries: { retry: false, staleTime: Infinity, gcTime: Infinity },
     },
   });
-  client.setQueryData(["gitlab-epic-capability", null, "gitlab.example.com"], {
-    host: "gitlab.example.com",
-    status: "supported",
-  });
+  client.setQueryData(
+    ["gitlab-epic-capability", null, "gitlab.example.com", ""],
+    {
+      host: "gitlab.example.com",
+      status: "supported",
+    },
+  );
   return client;
 };
 function button(tree: TestRenderer.ReactTestRenderer, label: string) {
@@ -326,12 +329,15 @@ test("review #10: cached Epic detail remains visible with transport and RPC refr
   client.clear();
 });
 
-test("Free/CE capability hides the switch and preserves the upstream Issues controls and content", async () => {
+test("Confirmed CE capability hides the switch and preserves the upstream Issues controls and content", async () => {
   const client = queryClient();
-  client.setQueryData(["gitlab-epic-capability", null, "gitlab.example.com"], {
-    host: "gitlab.example.com",
-    status: "unsupported",
-  });
+  client.setQueryData(
+    ["gitlab-epic-capability", null, "gitlab.example.com", ""],
+    {
+      host: "gitlab.example.com",
+      status: "unsupported",
+    },
+  );
   client.setQueryData(["gitlab-issues", null, "assigned_to_me", "opened", ""], {
     status: "ok",
     host: "gitlab.example.com",
@@ -374,7 +380,7 @@ test("supported or inconclusive capability keeps Epic navigation visible without
   for (const status of ["supported", "unknown"]) {
     const client = queryClient();
     client.setQueryData(
-      ["gitlab-epic-capability", null, "gitlab.example.com"],
+      ["gitlab-epic-capability", null, "gitlab.example.com", ""],
       { host: "gitlab.example.com", status },
     );
     client.setQueryData(
@@ -407,7 +413,7 @@ test("a network capability-probe failure never blocks Issues or removes navigati
     issues: [],
   });
   client.removeQueries({
-    queryKey: ["gitlab-epic-capability", null, "gitlab.example.com"],
+    queryKey: ["gitlab-epic-capability", null, "gitlab.example.com", ""],
   });
   (globalThis as any).__clientRpc = (rpc: any) => {
     if (rpc.name === "gitlab.epics.capability")
@@ -511,7 +517,7 @@ test("review #9: the mounted send dialog remembers edited issue and epic prompts
 
 test("a failed capability refresh does not keep a stale unsupported verdict hiding the feature", async () => {
   const client = queryClient();
-  const key = ["gitlab-epic-capability", null, "gitlab.example.com"];
+  const key = ["gitlab-epic-capability", null, "gitlab.example.com", ""];
   client.setQueryData(key, {
     host: "gitlab.example.com",
     status: "unsupported",
@@ -543,6 +549,183 @@ test("a failed capability refresh does not keep a stale unsupported verdict hidi
   assert.ok(button(tree, "Epics"));
   assert.ok(!text(tree).includes("Probe offline"));
   assert.ok(text(tree).includes("Search issues"));
+  await act(async () => tree.unmount());
+  client.clear();
+});
+
+test("Issues and Epics Refresh both force the same edition capability query to refresh", async () => {
+  const client = queryClient();
+  client.setQueryData(["gitlab-issues", null, "assigned_to_me", "opened", ""], {
+    status: "ok",
+    host: "gitlab.example.com",
+    project: null,
+    issues: [],
+  });
+  const calls: any[] = [];
+  (globalThis as any).__clientRpc = (rpc: any, input: any) => {
+    calls.push({ name: rpc.name, input });
+    return rpc.name === "gitlab.epics.capability"
+      ? { host: "gitlab.example.com", status: "supported" }
+      : {
+          status: "ok",
+          host: "gitlab.example.com",
+          project: null,
+          issues: [],
+          epics: [],
+          warnings: [],
+        };
+  };
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(WorkItemList, props),
+      ),
+    );
+  });
+  await act(async () => {
+    button(tree, "Refresh").props.onPress();
+    await pause(10);
+  });
+  await act(async () => {
+    button(tree, "Epics").props.onPress();
+    await pause(10);
+  });
+  await act(async () => {
+    tree.root
+      .findAll(
+        (node) =>
+          node.type === "Pressable" &&
+          ["Refresh", "Refreshing…"].includes(node.props.accessibilityLabel),
+      )
+      .at(-1)!
+      .props.onPress();
+    await pause(10);
+  });
+  assert.equal(
+    calls.filter(
+      (call) =>
+        call.name === "gitlab.epics.capability" && call.input.refresh === true,
+    ).length,
+    2,
+  );
+  assert.ok(
+    calls.some(
+      (call) =>
+        call.name === "gitlab.epics.list" && call.input.refresh === true,
+    ),
+  );
+  await act(async () => tree.unmount());
+  delete (globalThis as any).__clientRpc;
+  client.clear();
+});
+
+test("changing glabPath gets an independent edition query instead of reusing a cached CE verdict", async () => {
+  const client = queryClient();
+  const oldKey = ["gitlab-epic-capability", null, "gitlab.example.com", ""];
+  client.setQueryData(oldKey, {
+    host: "gitlab.example.com",
+    status: "unsupported",
+  });
+  (globalThis as any).__clientRpc = (rpc: any) =>
+    rpc.name === "gitlab.epics.capability"
+      ? { host: "gitlab.example.com", status: "supported" }
+      : {
+          status: "ok",
+          host: "gitlab.example.com",
+          project: null,
+          issues: [],
+          epics: [],
+          warnings: [],
+        };
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(WorkItemList, props),
+      ),
+    );
+  });
+  assert.equal(button(tree, "Epics"), undefined);
+  (globalThis as any).__clientSettings = {
+    host: "gitlab.example.com",
+    glabPath: "/new/glab",
+  };
+  await act(async () => {
+    tree.update(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(WorkItemList, props),
+      ),
+    );
+    await pause(10);
+  });
+  assert.ok(button(tree, "Epics"));
+  assert.equal(
+    (
+      client.getQueryData([
+        "gitlab-epic-capability",
+        null,
+        "gitlab.example.com",
+        "/new/glab",
+      ]) as any
+    ).status,
+    "supported",
+  );
+  assert.equal((client.getQueryData(oldKey) as any).status, "unsupported");
+  await act(async () => tree.unmount());
+  delete (globalThis as any).__clientSettings;
+  delete (globalThis as any).__clientRpc;
+  client.clear();
+});
+
+test("EE license-unavailable results keep Epic navigation visible and display the licensing explanation", async () => {
+  const client = queryClient();
+  client.setQueryData(
+    [
+      "gitlab-epics",
+      null,
+      "gitlab.example.com",
+      "assigned_to_me",
+      "",
+      "opened",
+      "",
+    ],
+    {
+      status: "unavailable",
+      personalFiltersAvailable: false,
+      message:
+        "This GitLab instance or group doesn't have Epics (requires Premium/Ultimate).",
+    },
+  );
+  client.setQueryData(
+    ["gitlab-epics", null, "gitlab.example.com", "all", "", "opened", ""],
+    {
+      status: "unavailable",
+      personalFiltersAvailable: false,
+      message:
+        "This GitLab instance or group doesn't have Epics (requires Premium/Ultimate).",
+    },
+  );
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(WorkItemList, props),
+      ),
+    );
+  });
+  await act(async () => button(tree, "Epics").props.onPress());
+  assert.ok(button(tree, "Epics"));
+  assert.ok(text(tree).includes("requires Premium/Ultimate"));
+  assert.ok(!text(tree).includes("Refresh failed"));
   await act(async () => tree.unmount());
   client.clear();
 });

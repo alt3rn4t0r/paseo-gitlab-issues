@@ -135,7 +135,7 @@ test("warm searches use one batch and refresh result data without caching epics"
   const first = await searchEpics(input, settings, api);
   const second = await searchEpics(input, settings, api);
   assert.equal(counts.identity, 1);
-  assert.equal(counts.groups, 1);
+  assert.equal(counts.groups, 2);
   assert.equal(counts.batches, 2);
   assert.notDeepEqual(
     first.epics.map((e) => e.reference),
@@ -239,7 +239,7 @@ test("pagination batches independent continuation cursors without reloading meta
   assert.equal(r.epics.length, 4);
   assert.equal(counts.batches, 2);
   assert.equal(counts.identity, 1);
-  assert.equal(counts.groups, 1);
+  assert.equal(counts.groups, 2);
 });
 
 test("metadata expires after ten minutes and failed loads are not retained", async (t) => {
@@ -249,7 +249,7 @@ test("metadata expires after ten minutes and failed loads are not retained", asy
   t.mock.timers.tick(600001);
   await searchEpics(input, settings, api);
   assert.equal(counts.identity, 2);
-  assert.equal(counts.groups, 2);
+  assert.equal(counts.groups, 4);
   invalidateEpicMetadata(settings, api);
   await searchEpics(input, settings, api);
   assert.equal(counts.identity, 3);
@@ -265,10 +265,10 @@ test("RPC Refresh invalidates username and group membership caches", async () =>
   await listEpics(request, settings, api);
   await listEpics(request, settings, api);
   assert.equal(counts.identity, 1);
-  assert.equal(counts.groups, 1);
+  assert.equal(counts.groups, 2);
   await listEpics({ ...request, refresh: true }, settings, api);
   assert.equal(counts.identity, 2);
-  assert.equal(counts.groups, 2);
+  assert.equal(counts.groups, 4);
 });
 
 test("metadata is separated by API host and glab path", async () => {
@@ -277,7 +277,7 @@ test("metadata is separated by API host and glab path", async () => {
   await searchEpics(input, { ...settings, host: "other.example.com" }, api);
   await searchEpics(input, { ...settings, glabPath: "/another/glab" }, api);
   assert.equal(counts.identity, 3);
-  assert.equal(counts.groups, 3);
+  assert.equal(counts.groups, 6);
 });
 
 test("simultaneous searches share pending metadata loads", async () => {
@@ -287,7 +287,7 @@ test("simultaneous searches share pending metadata loads", async () => {
     searchEpics(input, settings, api),
   ]);
   assert.equal(counts.identity, 1);
-  assert.equal(counts.groups, 1);
+  assert.equal(counts.groups, 2);
   assert.equal(counts.batches, 2);
 });
 
@@ -451,7 +451,7 @@ test("a changed authenticated identity invalidates discovery before reusing pers
   const result = await searchEpics(input, settings, api);
   assert.equal(result.epics.length, 1);
   assert.equal(counts.identity, 2);
-  assert.equal(counts.groups, 2);
+  assert.equal(counts.groups, 4);
 });
 
 test("a cold first CLI complexity error recursively bisects to successful single aliases", async () => {

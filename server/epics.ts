@@ -29,12 +29,12 @@ import {
   searchEpics,
 } from "./epic-search.ts";
 
-import {
-  invalidateEpicCapability,
-  probeEpicCapability,
-} from "./epic-capability.ts";
+import { probeEpicCapability } from "./epic-capability.ts";
 
 import { createRequestPool } from "./request-pool.ts";
+
+const EPICS_UNAVAILABLE =
+  "This GitLab instance or group doesn't have Epics (requires Premium/Ultimate). Check your group access as well.";
 
 type Api = typeof glabApi;
 interface Group {
@@ -71,8 +71,7 @@ function epicFailure(error: unknown, host: string) {
   return epicUnavailable(error)
     ? {
         status: "unavailable" as const,
-        message:
-          "Epics are unavailable for this group (GitLab returned 403/404). Issues are still available.",
+        message: EPICS_UNAVAILABLE,
       }
     : failure(error, host);
 }
@@ -143,7 +142,6 @@ export async function listEpics(
 ): Promise<RpcOutput<typeof listEpicsRpc>> {
   if (input.refresh) {
     invalidateEpicMetadata(settings, api);
-    invalidateEpicCapability(settings, api);
   }
   if (input.scope) return listScopedEpics(input, settings, api, remoteOf);
   let host = settings.host;
@@ -261,7 +259,6 @@ async function listScopedEpics(
         );
         if (input.refresh) {
           invalidateEpicMetadata(current, api);
-          invalidateEpicCapability(current, api);
         }
         if (project.namespace.kind === "group") {
           const groupPath = project.namespace.full_path;
@@ -344,7 +341,7 @@ async function listScopedEpics(
       return {
         status: "unavailable",
         personalFiltersAvailable: false,
-        message: warnings.join(" "),
+        message: `${EPICS_UNAVAILABLE} ${warnings.join(" ")}`,
       };
     return {
       status: "ok",
@@ -546,9 +543,13 @@ export async function searchAvailableEpicAttachments(
 ) {
   const direct = parseEpicReference(input.query);
   const current = direct?.host ? { ...settings, host: direct.host } : settings;
-  if (
-    (await probeEpicCapability(current, api, direct?.group)) === "unsupported"
-  )
+  if ((await probeEpicCapability(current, api)) === "unsupported")
     return { items: [] };
-  return searchEpicAttachments(input, settings, api);
+  try {
+    return await searchEpicAttachments(input, settings, api);
+  } catch (error) {
+    if (error instanceof EpicSearchUnavailable || epicUnavailable(error))
+      return { items: [] };
+    throw error;
+  }
 }

@@ -33,6 +33,7 @@ interface Props extends PluginHostProps {
   directory?: string;
   onOpen: (item: WorkItem) => void;
   selectedId?: string | null;
+  onRefreshMetadata?: () => void;
 }
 
 /** Keep issue and epic data separate: an unsupported Epic API cannot break the issue list. */
@@ -47,6 +48,7 @@ export function WorkItemList(props: Props) {
     "gitlab-epic-capability",
     props.directory ?? null,
     settings.status === "ready" ? settings.values.host : null,
+    settings.status === "ready" ? settings.values.glabPath : null,
   ];
   const capability = useQuery({
     queryKey: capabilityKey,
@@ -59,8 +61,7 @@ export function WorkItemList(props: Props) {
     retry: false,
   });
   const supported =
-    !capability.isPending &&
-    (capability.isError || capability.data?.status !== "unsupported");
+    capability.isError || capability.data?.status !== "unsupported";
   const active = supported ? view : "issues";
   function reprobe() {
     refreshCapability.current = true;
@@ -91,13 +92,20 @@ export function WorkItemList(props: Props) {
         active={active}
         epicsVisited={supported && epicsVisited}
         issues={<IssueList {...props} onRefreshMetadata={reprobe} />}
-        epics={<EpicList {...props} />}
+        epics={<EpicList {...props} onRefreshMetadata={reprobe} />}
       />
     </View>
   );
 }
 
-function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
+function EpicList({
+  theme,
+  layout,
+  directory,
+  onOpen,
+  selectedId,
+  onRefreshMetadata,
+}: Props) {
   const list = useRpc(listEpicsRpc);
   const queryClient = useQueryClient();
   const refreshNext = useRef(false);
@@ -180,6 +188,7 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
         onState={setState}
         refreshing={result.isFetching}
         onRefresh={() => {
+          onRefreshMetadata?.();
           refreshNext.current = true;
           void queryClient
             .cancelQueries({ queryKey, exact: true })

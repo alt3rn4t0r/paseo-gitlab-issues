@@ -347,7 +347,7 @@ test("epic attachment search loads relation summaries and surfaces unavailable e
         throw new GlabError("forbidden", "403");
       }),
     ),
-    /Epics are unavailable/,
+    /requires Premium\/Ultimate/,
   );
 });
 

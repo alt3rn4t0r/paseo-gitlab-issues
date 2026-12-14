@@ -282,17 +282,35 @@ export async function accessibleEpicGroups(
     async () => {
       const roots = new Set<string>();
       const notices: string[] = [];
-      for (let page = 1; page <= 10; page++) {
-        const groups = await transport<{ full_path: string }[]>(
-          settings.host,
-          `groups?all_available=true&per_page=100&page=${page}`,
-          settings.glabPath,
-        );
-        for (const group of groups) roots.add(group.full_path);
-        if (groups.length < 100) break;
-        if (page === 10)
-          notices.push("Only the first 1,000 accessible groups were searched.");
+      let truncated = false;
+      // Reserve the bounded discovery budget for memberships before scanning public groups.
+      for (const filter of ["min_access_level=10", "all_available=true"]) {
+        for (let page = 1; page <= 10; page++) {
+          const groups = await transport<{ full_path: string }[]>(
+            settings.host,
+            `groups?${filter}&per_page=100&page=${page}`,
+            settings.glabPath,
+          );
+          for (const group of groups) {
+            if (roots.size >= 1000 && !roots.has(group.full_path)) {
+              truncated = true;
+              break;
+            }
+            roots.add(group.full_path);
+          }
+          if (roots.size >= 1000) {
+            truncated = true;
+            break;
+          }
+          if (groups.length < 100) break;
+          if (page === 10) truncated = true;
+        }
+        if (roots.size >= 1000) break;
       }
+      if (truncated)
+        notices.push(
+          "Group discovery was truncated; member groups were prioritized and results may be incomplete.",
+        );
       if (!roots.size)
         notices.push(
           "No accessible GitLab groups were found. Check group access or choose a group.",

@@ -114,7 +114,7 @@ test("review #3: accessible subgroup membership survives without top-level membe
     new Set(["private/sub", "public"]),
   );
   assert.ok(
-    endpoints.some((endpoint) => endpoint.includes("all_available=true")),
+    endpoints.some((endpoint) => endpoint.includes("min_access_level=10")),
   );
   assert.ok(
     endpoints.every((endpoint) => !endpoint.includes("top_level_only")),

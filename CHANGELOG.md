@@ -11,9 +11,12 @@
 - Preserve both list views' filters and scroll containers, clear stale capability
   notices, isolate edited send prompts by resource type, and show refresh errors
   alongside cached Epic details.
-- Probe Epic capability by host, hide unsupported Free/CE Epic navigation, and
-  keep attachment search silent there. Epics require GitLab Premium/Ultimate;
-  ambiguous group permissions or network errors do not hide the feature.
+- Hide Epic navigation only on explicit CE metadata/version evidence. Keep EE
+  (including free groups) and unknown editions visible; show a Premium/Ultimate
+  explanation for unavailable Epic APIs without affecting Issues.
+- Cache edition by host and glab path and refresh it from both Issues and Epics.
+  Remove group/GraphQL/permission-based hiding; prioritize member groups in
+  bounded discovery and warn on truncation independently of edition.
 - Add real glab/HTTP integration and React component regressions. Document the
   legacy REST Epics API deprecation and keep Issues behavior compatible with 0.2.0.
 

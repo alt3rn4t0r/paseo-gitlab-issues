@@ -66,11 +66,14 @@ references also work. Browse results attach a work-item snapshot; exact referenc
 and the detail send workflow include REST relationship summaries. The send dialog
 also includes discussion notes. Choose a project explicitly for a new agent.
 
-Epics require GitLab Premium or Ultimate. Confirmed unsupported Free/CE instances
-automatically hide the Epic switch and view, and Epic attachment search stays
-silent. Probes run asynchronously, are cached per host for ten minutes and can be
-retested with Refresh. One inaccessible group or network failure does not hide
-Epics for the entire host. Issues retains its upstream behavior.
+Epics requires GitLab Premium or Ultimate. Only confirmed Community Edition (CE)
+evidence from instance metadata/version hides the Epic switch and view. EE,
+including free groups, always keeps Epics visible and displays a licensing/access
+explanation when its APIs are unavailable. Unknown edition and metadata failures
+also keep the feature visible without blocking Issues. Edition probes are cached
+by host and glab path for ten minutes; both views' Refresh buttons retest them.
+Issues retains its upstream behavior. Member groups are discovered before public
+groups, and truncation is reported independently of edition detection.
 
 Personal filters require GraphQL Epic work-item support. If unavailable, the UI
 names and disables the unsupported filters and falls back to REST All with an
