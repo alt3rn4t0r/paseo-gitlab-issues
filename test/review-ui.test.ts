@@ -508,3 +508,41 @@ test("review #9: the mounted send dialog remembers edited issue and epic prompts
   await act(async () => tree.unmount());
   client.clear();
 });
+
+test("a failed capability refresh does not keep a stale unsupported verdict hiding the feature", async () => {
+  const client = queryClient();
+  const key = ["gitlab-epic-capability", null, "gitlab.example.com"];
+  client.setQueryData(key, {
+    host: "gitlab.example.com",
+    status: "unsupported",
+  });
+  client.setQueryData(["gitlab-issues", null, "assigned_to_me", "opened", ""], {
+    status: "ok",
+    host: "gitlab.example.com",
+    project: null,
+    issues: [],
+  });
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(WorkItemList, props),
+      ),
+    );
+  });
+  assert.equal(button(tree, "Epics"), undefined);
+  await act(async () => {
+    client
+      .getQueryCache()
+      .find({ queryKey: key })!
+      .setState({ status: "error", error: new Error("Probe offline") });
+    await pause(10);
+  });
+  assert.ok(button(tree, "Epics"));
+  assert.ok(!text(tree).includes("Probe offline"));
+  assert.ok(text(tree).includes("Search issues"));
+  await act(async () => tree.unmount());
+  client.clear();
+});

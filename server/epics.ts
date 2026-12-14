@@ -266,19 +266,11 @@ async function listScopedEpics(
         if (project.namespace.kind === "group") {
           const groupPath = project.namespace.full_path;
           descendantRoots = [groupPath];
-          const ancestors = await groups(
-            api,
-            current.host,
-            groupPath,
-            current.glabPath,
-            warnings,
-          );
-          return (roots = [
-            ...new Set([
-              groupPath,
-              ...ancestors.map((ancestor) => ancestor.full_path),
-            ]),
-          ]);
+          // Namespace paths expose every ancestor even if an intermediate group is unreadable.
+          const segments = groupPath.split("/");
+          return (roots = segments.map((_, index) =>
+            segments.slice(0, segments.length - index).join("/"),
+          ));
         }
         warnings.push(
           "This project belongs to a personal namespace; showing your accessible groups.",

@@ -41,21 +41,31 @@ export function WorkItemList(props: Props) {
   const [epicsVisited, setEpicsVisited] = useState(false);
   const settings = useSettings(gitlabSettings);
   const probe = useRpc(epicCapabilityRpc);
+  const capabilityClient = useQueryClient();
+  const refreshCapability = useRef(false);
+  const capabilityKey = [
+    "gitlab-epic-capability",
+    props.directory ?? null,
+    settings.status === "ready" ? settings.values.host : null,
+  ];
   const capability = useQuery({
-    queryKey: [
-      "gitlab-epic-capability",
-      props.directory ?? null,
-      settings.status === "ready" ? settings.values.host : null,
-    ],
-    queryFn: () => probe({ directory: props.directory }),
+    queryKey: capabilityKey,
+    queryFn: () => {
+      const refresh = refreshCapability.current;
+      refreshCapability.current = false;
+      return probe({ directory: props.directory, refresh });
+    },
     staleTime: 10 * 60_000,
     retry: false,
   });
   const supported =
-    !capability.isPending && capability.data?.status !== "unsupported";
+    !capability.isPending &&
+    (capability.isError || capability.data?.status !== "unsupported");
   const active = supported ? view : "issues";
   function reprobe() {
-    void probe({ directory: props.directory, refresh: true })
+    refreshCapability.current = true;
+    void capabilityClient
+      .cancelQueries({ queryKey: capabilityKey, exact: true })
       .then(() => capability.refetch())
       .catch(() => {});
   }

@@ -186,3 +186,34 @@ test("review #5: unknown failures are propagated; only confirmed non-GitLab work
   assert.equal(ok.status, "ok");
   assert.ok(calls > 0);
 });
+
+test("review #2: an unreadable intermediate ancestor does not prevent querying a higher accessible ancestor", async () => {
+  const api = apiFor((_host, endpoint, query) => {
+    if (endpoint.startsWith("projects/"))
+      return { namespace: { kind: "group", full_path: "team/private/deep" } };
+    if (query === "query { currentUser { username } }")
+      return { data: { currentUser: { username: "alice" } } };
+    const result = response(query) as any;
+    const match = [
+      ...query.matchAll(/(g\d+): group\(fullPath:("(?:[^"\\]|\\.)*")/g),
+    ].find((m) => JSON.parse(m[2]) === "team/private");
+    if (match) {
+      result.data[match[1]] = null;
+      result.errors = [{ message: "Forbidden", path: [match[1]] }];
+    }
+    return result;
+  });
+  const result = await listEpics(
+    { scope: "all", directory: "/project", state: "all", search: "" },
+    settings,
+    api,
+    async () => ({ host: settings.host, path: "team/private/deep/project" }),
+  );
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(
+    new Set(result.epics.map((e) => e.groupPath)),
+    new Set(["team", "team/private/deep"]),
+  );
+  assert.equal(result.warnings.length, 1);
+});
