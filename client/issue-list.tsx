@@ -26,6 +26,8 @@ import {
   type Theme,
 } from "./ui-kit";
 
+import { ISSUE_SCOPES as SCOPES, ISSUE_STATES as STATES, defaultIssueScope } from "./logic";
+
 const GLAB_INSTALL_URL = "https://gitlab.com/gitlab-org/cli#installation";
 
 interface IssueListProps extends PluginHostProps {
@@ -36,18 +38,6 @@ interface IssueListProps extends PluginHostProps {
   /** The issue shown in the detail view, highlighted in the list. */
   selectedId?: string | null;
 }
-
-const SCOPES: { value: Scope; label: string }[] = [
-  { value: "assigned_to_me", label: "Assigned to me" },
-  { value: "created_by_me", label: "Created by me" },
-  { value: "all", label: "All" },
-];
-
-const STATES: { value: IssueState; label: string }[] = [
-  { value: "opened", label: "Open" },
-  { value: "closed", label: "Closed" },
-  { value: "all", label: "All" },
-];
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -60,7 +50,7 @@ function useDebounced<T>(value: T, delayMs: number): T {
 
 export function IssueList({ theme, layout, directory, onOpen, selectedId }: IssueListProps) {
   const listIssues = useRpc(listIssuesRpc);
-  const [scope, setScope] = useState<Scope>(directory ? "all" : "assigned_to_me");
+  const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
   const [state, setState] = useState<IssueState>("opened");
   const [searchText, setSearchText] = useState("");
   const search = useDebounced(searchText, 350);

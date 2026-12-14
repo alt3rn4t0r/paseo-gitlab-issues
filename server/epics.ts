@@ -21,6 +21,13 @@ import {
   type GitLabEpic,
 } from "./epic-model.ts";
 
+import {
+  accessibleEpicGroups,
+  EpicSearchUnavailable,
+  mergeEpics,
+  searchEpics,
+} from "./epic-search.ts";
+
 type Api = typeof glabApi;
 interface Group {
   id: number;
@@ -126,6 +133,7 @@ export async function listEpics(
   api: Api = glabApi,
   remoteOf = readRemote,
 ): Promise<RpcOutput<typeof listEpicsRpc>> {
+  if (input.scope) return listScopedEpics(input, settings, api, remoteOf);
   let host = settings.host;
   try {
     let group: string | number = input.group?.trim() ?? "";
@@ -205,6 +213,130 @@ export async function listEpics(
     };
   } catch (error) {
     return epicFailure(error, host);
+  }
+}
+
+/** The explicit scopes are independent of the legacy group-only RPC callers. */
+async function listScopedEpics(
+  input: RpcInput<typeof listEpicsRpc>,
+  settings: ResolvedSettings,
+  api: Api,
+  remoteOf: typeof readRemote,
+): Promise<RpcOutput<typeof listEpicsRpc>> {
+  const warnings: string[] = [];
+  let current = settings;
+  let roots: string[] | undefined;
+  async function allRoots() {
+    if (roots) return roots;
+    if (input.group?.trim()) return (roots = [input.group.trim()]);
+    if (input.directory) {
+      let remote: Awaited<ReturnType<typeof readRemote>> | null = null;
+      try {
+        remote = await remoteOf(input.directory);
+      } catch {
+        /* Non-GitLab workspace: use accessible groups. */
+      }
+      if (remote) {
+        try {
+          const project = await api<{
+            namespace: { kind: string; full_path: string };
+          }>(
+            remote.host,
+            `projects/${encodeURIComponent(remote.path)}`,
+            settings.glabPath,
+          );
+          current = { ...settings, host: remote.host };
+          if (project.namespace.kind === "group")
+            return (roots = [project.namespace.full_path]);
+          warnings.push(
+            "This project belongs to a personal namespace; showing your accessible groups.",
+          );
+        } catch (error) {
+          if (
+            !(error instanceof GlabError) ||
+            !["auth", "forbidden", "not_found"].includes(error.kind) ||
+            (error.kind === "auth" && remote.host === settings.host)
+          )
+            throw error;
+          warnings.push(
+            "The workspace remote is unavailable through glab; showing groups on the configured GitLab host.",
+          );
+        }
+      }
+    }
+    return (roots = await accessibleEpicGroups(current, api, warnings));
+  }
+  try {
+    if (input.scope === "all") await allRoots();
+    try {
+      const result = await searchEpics(
+        {
+          scopes: [input.scope!],
+          state: input.state,
+          search: input.search,
+          roots,
+        },
+        current,
+        api,
+      );
+      return {
+        status: "ok",
+        host: current.host,
+        ...result,
+        warnings: [...warnings, ...result.warnings],
+        personalFiltersAvailable: true,
+      };
+    } catch (error) {
+      if (!(error instanceof EpicSearchUnavailable) && !epicUnavailable(error))
+        throw error;
+    }
+    warnings.push(
+      "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics using the REST API.",
+    );
+    const all = await allRoots();
+    const epics: ReturnType<typeof toEpic>[] = [];
+    let available = all.length === 0;
+    for (const root of all) {
+      try {
+        const params = new URLSearchParams({
+          state: input.state,
+          search: input.search.trim(),
+          include_descendant_groups: "true",
+          include_ancestor_groups: "false",
+          order_by: "updated_at",
+          sort: "desc",
+          with_labels_details: "true",
+        });
+        const items = await pages<GitLabEpic>(
+          api,
+          current.host,
+          `groups/${encodeURIComponent(root)}/epics?${params}`,
+          current.glabPath,
+          warnings,
+          root,
+        );
+        available = true;
+        epics.push(...items.map((item) => toEpic(current.host, item, root)));
+      } catch (error) {
+        if (!epicUnavailable(error)) throw error;
+        warnings.push(`Epics unavailable in ${root} (403/404).`);
+      }
+    }
+    if (!available)
+      return {
+        status: "unavailable",
+        personalFiltersAvailable: false,
+        message: warnings.join(" "),
+      };
+    return {
+      status: "ok",
+      host: current.host,
+      epics: mergeEpics(epics),
+      warnings,
+      personalFiltersAvailable: false,
+    };
+  } catch (error) {
+    return epicFailure(error, current.host);
   }
 }
 
@@ -338,7 +470,29 @@ export async function searchEpicAttachments(
   api: Api = glabApi,
 ): Promise<RpcOutput<typeof searchEpicAttachmentsRpc>> {
   const target = parseEpicReference(input.query);
-  if (!target) return { items: [] };
+  if (!target) {
+    try {
+      const result = await searchEpics(
+        {
+          scopes: input.query.trim()
+            ? ["assigned_to_me", "created_by_me"]
+            : ["assigned_to_me"],
+          state: "opened",
+          search: input.query,
+          limit: 20,
+        },
+        settings,
+        api,
+      );
+      return { items: result.epics.map((epic) => epic.attachment) };
+    } catch (error) {
+      if (epicUnavailable(error))
+        throw new Error(
+          "Personal Epic search is unavailable. Use the All view or paste an exact Epic URL or reference.",
+        );
+      throw error;
+    }
+  }
   const detail = await getEpic(
     {
       kind: "epic",

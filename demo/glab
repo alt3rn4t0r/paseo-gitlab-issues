@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fake glab for listing screenshots: answers `--version` and `api --hostname H ENDPOINT` from fixtures."""
-import json, sys, urllib.parse, datetime
+import json, sys, urllib.parse, datetime, re
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 def ago(**kw): return (NOW - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -72,6 +72,31 @@ def main(argv):
         if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
         detailed = q.get("with_labels_details") == "true"
         return [issue_json(i, detailed) for i in items]
+    if parts == ["graphql"]:
+        query = next((arg[6:] for arg in argv if arg.startswith("query=")), "")
+        if "workItems(" not in query:
+            print(json.dumps({"data": {"currentUser": {"username": "jan"}}})); return
+        group_match = re.search(r'fullPath:("(?:[^"\\]|\\.)*")', query)
+        group = json.loads(group_match[1]) if group_match else "acme"
+        if group == "community":
+            print(json.dumps({"errors": [{"message": "Field workItems does not exist"}]})); return
+        items = [i for i in EPICS if ("acme/commerce" if i["iid"] == 16 else "acme").startswith(group)]
+        if "assigneeUsernames:" in query: items = [i for i in items if i["iid"] in [15, 16]]
+        if "authorUsername:" in query: items = [i for i in items if i["iid"] == 31]
+        if "state:closed" in query: items = []
+        search = re.search(r'search:("(?:[^"\\]|\\.)*")', query)
+        if search: items = [i for i in items if json.loads(search[1]).lower() in i["title"].lower()]
+        nodes = []
+        for i in items:
+            namespace = "acme/commerce" if i["iid"] == 16 else "acme"
+            nodes.append({"iid": str(i["iid"]), "title": i["title"], "state": "OPEN", "description": i["description"],
+                "webUrl": i["web_url"], "updatedAt": i["updated_at"], "namespace": {"fullPath": namespace},
+                "author": user("jan" if i["iid"] == 31 else "petr"),
+                "widgets": [{"labels": {"nodes": [{"title": label, "color": "#428bca"} for label in i["labels"]]}},
+                    {"assignees": {"nodes": [user("jan")] if i["iid"] in [15,16] else []}}]})
+        print(json.dumps({"data": {"group": {"workItems": {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}}}})); return
+    if parts == ["groups"]:
+        print(json.dumps([{"id": 1, "full_path": "acme"}])); return
     if parts[0] == "groups":
         group = urllib.parse.unquote(parts[1])
         nested = group in ["10", "acme/commerce"]
@@ -97,7 +122,7 @@ def main(argv):
         if suffix == "notes":
             print(json.dumps([{"id": 1, "body": "Ready for implementation.", "system": False, "created_at": ago(hours=1), "author": user("alice")}])) ; return
     if parts[0] == "projects" and len(parts) == 2:
-        print(json.dumps({"namespace": {"id": 1, "kind": "group"}})); return
+        print(json.dumps({"namespace": {"id": 1, "kind": "group", "full_path": "acme"}})); return
     if parts == ["issues"]:
         print(json.dumps(listing(ISSUES))); return
     if parts[0] == "projects":

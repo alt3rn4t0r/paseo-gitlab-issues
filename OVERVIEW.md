@@ -50,19 +50,24 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 
 ## Epics
 
-Switch the screen or workspace panel to **Epics**. Workspace discovery includes
-the project's direct group and accessible ancestor groups, with the source group
-shown on each row. On the screen, enter a group path on the configured host.
-Search and filter by state, then read dates, labels, parent/child epics, linked
-issues and discussion. Linked issues open in the issue view.
+The Epics view uses the same scope labels, state filters and initial scope as
+Issues: All in a workspace, Assigned to me on the standalone screen. Personal
+scopes search your accessible groups and descendants on the configured host.
+All uses the workspace's GitLab group and descendants, or accessible top-level
+groups outside a GitLab workspace. An optional group path can narrow All.
+Results show their source group and are merged by update time without duplicates.
 
-The **GitLab epic** attachment picker accepts an epic URL or `group&123`.
-Sending or attaching an epic shares its snapshot and child/linked-issue summaries
-with the agent's provider. The send dialog also includes discussion notes.
-Choose a project explicitly when starting a new agent from an epic.
+Read dates, labels, parent/child epics, linked issues and discussion. Parent links
+can cross unrelated groups. Linked issues open in the existing issue view.
+The GitLab epic attachment picker lists assigned epics by default; keywords search
+assigned and authored epics, capped at 20 results. Exact URLs and `group&123`
+references also work. Browse results attach a work-item snapshot; exact references
+and the detail send workflow include REST relationship summaries. The send dialog
+also includes discussion notes. Choose a project explicitly for a new agent.
 
-Requires the REST Epics API and group read permission. Unsupported or forbidden
-endpoints show an unavailable message without affecting issues. Discovery does
-not include descendant groups. Each Epic collection is capped at 1,000 entries
-with an incomplete-data warning, and descriptions at 20,000 characters. Missing
-dates, inaccessible parents and unsupported discussion endpoints are reported.
+Personal filters require GraphQL Epic work-item support. If unavailable, the UI
+names and disables the unsupported filters and falls back to REST All with an
+explicit notice. Unsupported REST endpoints also report unavailability. Details
+still require REST Epic access. Pagination is bounded with incomplete-data
+warnings, and descriptions are capped at 20,000 characters. This uses the existing
+glab login; tokens are not stored by the plugin.

@@ -91,7 +91,7 @@ export function Segmented<Value extends string>({
   onChange,
 }: {
   theme: Theme;
-  options: { value: Value; label: string }[];
+  options: { value: Value; label: string; disabled?: boolean }[];
   value: Value;
   onChange: (value: Value) => void;
 }) {
@@ -103,6 +103,7 @@ export function Segmented<Value extends string>({
           theme={theme}
           label={option.label}
           selected={option.value === value}
+          disabled={option.disabled}
           onPress={() => onChange(option.value)}
         />
       ))}

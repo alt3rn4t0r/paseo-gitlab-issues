@@ -2,9 +2,18 @@
 
 ## 0.3.0
 
+- Add Assigned to me, Created by me and All Epic scopes with the same defaults and
+  filters as Issues. Use GraphQL work items for personal filtering, and include
+  descendants of workspace or accessible top-level groups in All.
+- Browse assigned epics directly in composer attachments, or search assigned and
+  authored epics by keyword, capped at 20 results.
+- Explicitly disable unsupported personal filters and fall back to REST All on
+  GitLab versions without GraphQL Epic support.
+
 - Add an Epics view alongside Issues, with search and open/closed/all filters.
-- Discover the workspace project's direct group and accessible ancestor groups;
-  identify each epic's source group. Allow a group path on the standalone screen.
+- Discover workspace groups and descendants, or accessible top-level groups for
+  instance-wide browsing; show each epic's source group. Keep an optional group
+  path for narrowing All.
 - Show epic descriptions, labels, dates, parent and child epics, linked issues and
   available discussion. Open linked issues in the existing issue detail view.
 - Follow parent API links across groups, retaining ancestor lookup when links

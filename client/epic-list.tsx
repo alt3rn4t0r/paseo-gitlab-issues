@@ -1,16 +1,24 @@
-import { useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
+import {
+  useRpc,
+  useSettings,
+  type PluginHostProps,
+} from "@getpaseo/plugin/client";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   listEpicsRpc,
+  gitlabSettings,
+  type Scope,
   type Epic,
   type IssueState,
   type WorkItem,
 } from "../shared/gitlab";
 import { IssueList } from "./issue-list";
 import { Chip, errorMessage, LabelPill, Segmented, StateIcon } from "./ui-kit";
+
+import { ISSUE_SCOPES, ISSUE_STATES, defaultIssueScope } from "./logic";
 
 interface Props extends PluginHostProps {
   directory?: string;
@@ -41,6 +49,9 @@ export function WorkItemList(props: Props) {
 
 function EpicList({ theme, directory, onOpen, selectedId }: Props) {
   const list = useRpc(listEpicsRpc);
+  const settings = useSettings(gitlabSettings);
+  const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
+  const [notice, setNotice] = useState<string | null>(null);
   const [group, setGroup] = useState("");
   const [searchText, setSearchText] = useState("");
   const [state, setState] = useState<IssueState>("opened");
@@ -56,15 +67,35 @@ function EpicList({ theme, directory, onOpen, selectedId }: Props) {
     queryKey: [
       "gitlab-epics",
       directory ?? null,
+      settings.status === "ready" ? settings.values.host : null,
+      scope,
       filters.group,
       state,
       filters.search,
     ],
     queryFn: () =>
-      list({ directory, group: filters.group, state, search: filters.search }),
+      list({
+        directory,
+        scope,
+        group: filters.group,
+        state,
+        search: filters.search,
+      }),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });
+  const capabilities =
+    result.data && "personalFiltersAvailable" in result.data
+      ? result.data.personalFiltersAvailable
+      : undefined;
+  useEffect(() => {
+    if (capabilities === false && scope !== "all") {
+      setNotice(
+        "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics.",
+      );
+      setScope("all");
+    }
+  }, [capabilities, scope]);
   const inputStyle = {
     color: theme.colors.foreground,
     borderColor: theme.colors.border,
@@ -82,11 +113,23 @@ function EpicList({ theme, directory, onOpen, selectedId }: Props) {
   return (
     <View style={{ flex: 1 }}>
       <View style={{ padding: 12, gap: 8 }}>
-        {!directory ? (
+        <Segmented
+          theme={theme}
+          options={ISSUE_SCOPES.map((option) => ({
+            ...option,
+            disabled: capabilities === false && option.value !== "all",
+          }))}
+          value={scope}
+          onChange={setScope}
+        />
+        {notice ? (
+          <Text style={{ color: theme.colors.foregroundMuted }}>{notice}</Text>
+        ) : null}
+        {scope === "all" ? (
           <TextInput
             value={group}
             onChangeText={setGroup}
-            placeholder="Group path, e.g. team/platform"
+            placeholder="Optional group path (otherwise detected automatically)"
             accessibilityLabel="Epic group path"
             autoCapitalize="none"
             autoCorrect={false}
@@ -105,11 +148,7 @@ function EpicList({ theme, directory, onOpen, selectedId }: Props) {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Segmented
             theme={theme}
-            options={[
-              { value: "opened", label: "Open" },
-              { value: "closed", label: "Closed" },
-              { value: "all", label: "All" },
-            ]}
+            options={ISSUE_STATES}
             value={state}
             onChange={setState}
           />

@@ -58,3 +58,10 @@ Verify open/closed filtering and search, parent/child navigation, linked issue
 navigation, the send dialog, and the **GitLab epic** attachment picker. Check a
 wide view and a compact view, including dark theme. Do not send a test message
 to a real agent; inspect the dialog and attachment preview instead.
+
+
+The GraphQL fixture reports the current user dynamically to the plugin and
+supports Assigned to me, Created by me, All, state and keyword filters. Check
+that workspace default scope is All and standalone default is Assigned to me.
+Use optional group `community` with All to exercise capability fallback. Empty
+and keyword attachment searches also run entirely against fixtures.

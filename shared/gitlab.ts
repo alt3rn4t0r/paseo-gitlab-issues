@@ -198,7 +198,11 @@ export const EpicTargetSchema = z.object({
 });
 export type EpicTarget = z.infer<typeof EpicTargetSchema>;
 const EpicFailureSchemas = [
-  z.object({ status: z.literal("unavailable"), message: z.string() }),
+  z.object({
+    status: z.literal("unavailable"),
+    message: z.string(),
+    personalFiltersAvailable: z.boolean().optional(),
+  }),
   z.object({
     status: z.literal("needs_login"),
     host: z.string(),
@@ -212,6 +216,7 @@ export const listEpicsRpc = defineRpc({
   input: z.object({
     directory: z.string().optional(),
     group: z.string().optional(),
+    scope: ScopeSchema.optional(),
     state: StateSchema,
     search: z.string(),
   }),
@@ -221,6 +226,7 @@ export const listEpicsRpc = defineRpc({
       host: z.string(),
       epics: z.array(EpicSchema),
       warnings: z.array(z.string()),
+      personalFiltersAvailable: z.boolean().optional(),
     }),
     ...EpicFailureSchemas,
   ]),
@@ -251,6 +257,6 @@ export const epicAttachments = defineAttachmentSource({
   title: "GitLab epic",
   icon: "Layers",
   pickerTitle: "Attach GitLab epic",
-  searchPlaceholder: "Paste an epic URL or group&123",
+  searchPlaceholder: "Search your epics, or paste an epic URL or group&123",
   search: searchEpicAttachmentsRpc,
 });

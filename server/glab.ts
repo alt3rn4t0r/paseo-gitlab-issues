@@ -11,7 +11,12 @@ const FALLBACK_PATHS = [
 
 const MAX_DESCRIPTION = 20_000;
 
-export type GlabErrorKind = "auth" | "missing" | "not_found" | "forbidden" | "other";
+export type GlabErrorKind =
+  | "auth"
+  | "missing"
+  | "not_found"
+  | "forbidden"
+  | "other";
 
 export class GlabError extends Error {
   readonly kind: GlabErrorKind;
@@ -42,7 +47,10 @@ export async function findGlab(glabPath: string): Promise<string> {
       return candidate;
     } catch (error) {
       if (isMissingBinary(error)) continue;
-      throw new GlabError("other", `glab at ${candidate} failed to start: ${String(error)}`);
+      throw new GlabError(
+        "other",
+        `glab at ${candidate} failed to start: ${String(error)}`,
+      );
     }
   }
   throw new GlabError(
@@ -54,10 +62,18 @@ export async function findGlab(glabPath: string): Promise<string> {
 }
 
 /** Runs `glab api` and parses the JSON response. */
-export async function glabApi<T>(host: string, endpoint: string, glabPath: string): Promise<T> {
+export async function glabApi<T>(
+  host: string,
+  endpoint: string,
+  glabPath: string,
+  fields: Record<string, string> = {},
+): Promise<T> {
   const glab = await findGlab(glabPath);
   try {
-    const { stdout } = await execCommand(glab, ["api", "--hostname", host, endpoint], {
+    const args = ["api", "--hostname", host];
+    for (const [key, value] of Object.entries(fields))
+      args.push("-f", `${key}=${value}`);
+    const { stdout } = await execCommand(glab, [...args, endpoint], {
       timeout: 20_000,
       maxBuffer: 20 * 1024 * 1024,
     });
@@ -69,7 +85,8 @@ export async function glabApi<T>(host: string, endpoint: string, glabPath: strin
 
 function classifyFailure(host: string, error: unknown): GlabError {
   const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
-  const firstLine = stderr.split("\n").find((line) => line.trim()) ?? String(error);
+  const firstLine =
+    stderr.split("\n").find((line) => line.trim()) ?? String(error);
   if (
     /401|unauthorized|not authenticated|no token|authentication|has not been authenticated/i.test(
       stderr,
@@ -78,7 +95,11 @@ function classifyFailure(host: string, error: unknown): GlabError {
     return new GlabError("auth", `You are not logged in to ${host}.`, host);
   }
   if (/403/.test(stderr)) {
-    return new GlabError("forbidden", `GitLab on ${host} denied access (403).`, host);
+    return new GlabError(
+      "forbidden",
+      `GitLab on ${host} denied access (403).`,
+      host,
+    );
   }
   if (/404/.test(stderr)) {
     return new GlabError(
@@ -122,7 +143,8 @@ function projectPathFromUrl(webUrl: string): string {
 export function toIssue(host: string, raw: GitLabIssue): Issue {
   // Older instances and some work-item URLs have no "/-/"; the full reference still names the project.
   const projectPath =
-    projectPathFromUrl(raw.web_url) || (raw.references?.full ?? "").replace(/#\d+$/, "");
+    projectPathFromUrl(raw.web_url) ||
+    (raw.references?.full ?? "").replace(/#\d+$/, "");
   const reference = raw.references?.full ?? `${projectPath}#${raw.iid}`;
   const description = (raw.description ?? "").slice(0, MAX_DESCRIPTION);
   const labels = (raw.labels ?? []).map((label) =>
@@ -139,12 +161,15 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
     `URL: ${raw.web_url}`,
     `State: ${raw.state}`,
   ];
-  if (labels.length) lines.push(`Labels: ${labels.map((label) => label.name).join(", ")}`);
+  if (labels.length)
+    lines.push(`Labels: ${labels.map((label) => label.name).join(", ")}`);
   if (milestone) lines.push(`Milestone: ${milestone}`);
   if (author) lines.push(`Author: @${author}`);
-  if (assignees.length) lines.push(`Assignees: ${assignees.map((name) => `@${name}`).join(", ")}`);
+  if (assignees.length)
+    lines.push(`Assignees: ${assignees.map((name) => `@${name}`).join(", ")}`);
   lines.push("", description || "(no description)");
-  if ((raw.description ?? "").length > MAX_DESCRIPTION) lines.push("", "(description truncated)");
+  if ((raw.description ?? "").length > MAX_DESCRIPTION)
+    lines.push("", "(description truncated)");
 
   return {
     id: `${host}/${raw.id}`,

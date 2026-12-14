@@ -339,9 +339,6 @@ test("epic attachment search loads relation summaries and surfaces unavailable e
   );
   assert.match(result.items[0].text, /Child epics \(0\)/);
   assert.match(result.items[0].text, /Linked issues \(0\)/);
-  assert.deepEqual(await searchEpicAttachments({ query: "" }, settings, api), {
-    items: [],
-  });
   await assert.rejects(
     searchEpicAttachments(
       { query: "team/platform&2" },

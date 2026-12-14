@@ -26,12 +26,19 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 
 ## Epics
 
-Switch between **Issues** and **Epics** in the screen or workspace panel. In a
-workspace, the plugin reads the project's namespace from GitLab and lists epics
-from its direct parent group and every accessible ancestor group. Each row shows
-its source group. On the standalone screen, enter a group path such as
-`team/platform` on the configured host. Both views support search and
-open/closed/all filters.
+Switch between **Issues** and **Epics** in the screen or workspace panel. Both
+views use the same scope labels (**Assigned to me**, **Created by me**, **All**),
+state filters (**Open**, **Closed**, **All**), search and label presentation. The
+initial scope matches Issues: **All** in a workspace, **Assigned to me** on the
+standalone screen.
+
+Personal scopes query the current user and accessible top-level groups through
+GitLab, then search Epic work items including descendants. They use the
+configured GitLab host independently of the workspace remote. Results from all
+groups are merged, deduplicated and sorted by update time. **All** uses the GitLab
+workspace's group and descendants; outside a GitLab workspace it merges accessible
+top-level groups. An optional group path can narrow **All** without being required
+for normal browsing. Every scope supports state and keyword filters.
 
 Epic details include state, description, labels, effective start/due dates, the
 parent epic, direct child epics, linked issues and non-system discussion notes.
@@ -45,25 +52,34 @@ ancestor-group scan.
 snapshot includes child epic and linked issue summaries (reference, title,
 state and URL). The send dialog also includes discussion notes. Since epics can
 span multiple projects, choose the project for a new agent explicitly. The
-**GitLab epic** composer attachment source accepts an epic URL such as
+**GitLab epic** composer attachment source opens with assigned epics. Typing a
+keyword searches both assigned and authored epics across your groups, returning
+at most 20 results. It also accepts an epic URL such as
 `https://gitlab.example.com/groups/team/platform/-/epics/15` or `team/platform&15`.
+Browsing results attach the work-item snapshot; an exact URL/reference or sending
+from the detail view includes the full REST relationship summary.
 
-Epic access requires a GitLab tier/version that exposes the REST Epics API and
-permission to read the group. A 403/404 becomes an unavailable/incomplete-data
-message; issue browsing continues to work. Personal namespaces do not have
-epics. Authentication failures remain visible and do not change your glab login.
+Assigned/created scopes require GitLab's GraphQL Epic work-item filters. On older
+versions or instances without this capability, the view explicitly reports which
+filters are unavailable, disables them, and shows **All** using the REST Epics API
+when available. Unsupported REST access produces an unavailable message instead
+of an empty success. Personal namespaces do not have epics. Authentication errors
+remain visible and do not change your glab login.
 
 Limitations:
 
-- Discovery includes the selected group and ancestors, not descendant/sibling
-  groups. Child epic navigation can still cross groups when GitLab returns URLs.
+- Scope **All** includes the selected workspace group and its descendants. Personal
+  scopes and standalone **All** search accessible top-level groups and descendants.
+  Parent/child navigation can cross unrelated groups.
 - Each Epic collection is capped at 1,000 entries, with an explicit warning if
   the limit is reached. The fallback parent scan uses the same bound across
   accessible ancestors; an inaccessible parent is reported.
 - Unsupported child-epic, linked-issue or notes endpoints are labeled unavailable.
   Dates are nullable and use effective or inherited fields exposed by GitLab.
-- The integration uses the legacy REST Epics API. Instances that have removed it
-  need a future Work Items API integration; they retain issue support.
+- Detail views and exact-reference attachments still use the REST Epics API.
+  GraphQL listing can work on a newer instance even if REST details are unavailable.
+- Group and Epic pagination are bounded, with warnings on incomplete results.
+  Attachment search returns at most 20 results and only queries open epics.
 - Epic descriptions use the same 20,000-character bound as issue descriptions.
 
 ## Requirements
