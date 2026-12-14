@@ -1,5 +1,5 @@
 import type { Epic, IssueState, Scope } from "../shared/gitlab";
-import { glabApi, GlabError } from "./glab.ts";
+import { glabApi, GlabError, isQueryComplexityError } from "./glab.ts";
 import { toEpic } from "./epic-model.ts";
 import { createRequestPool } from "./request-pool.ts";
 import type { ResolvedSettings } from "./issues.ts";
@@ -48,7 +48,9 @@ interface Envelope<T> {
   errors?: GraphqlError[];
 }
 const METADATA_TTL_MS = 10 * 60_000;
-const ALIAS_BATCH_SIZE = 20;
+// This selection costs about 51 per alias at first:100, plus currentUser.
+// Four aliases leave headroom under the usual authenticated GitLab budget of 250/300.
+const ALIAS_BATCH_SIZE = 4;
 interface Entry<T> {
   expires: number;
   promise: Promise<T>;
@@ -326,7 +328,26 @@ export async function searchEpics(
   );
   async function batch(
     jobs: PageJob[],
-  ): Promise<{ job: PageJob; connection: Connection<EpicWorkItem> | null }[]> {
+  ): Promise<
+    {
+      job: PageJob;
+      connection: Connection<EpicWorkItem> | null;
+      complexity?: boolean;
+    }[]
+  > {
+    async function splitComplexity() {
+      if (jobs.length === 1)
+        return [{ job: jobs[0], connection: null, complexity: true }];
+      const middle = Math.ceil(jobs.length / 2);
+      const cache = cacheFor(settings, api);
+      cache.batchSize = Math.min(cache.batchSize ?? ALIAS_BATCH_SIZE, middle);
+      return (
+        await Promise.all([
+          batch(jobs.slice(0, middle)),
+          batch(jobs.slice(middle)),
+        ])
+      ).flat();
+    }
     let result: Envelope<{
       currentUser: { username: string } | null;
       [alias: string]: GroupResult | { username: string };
@@ -343,6 +364,15 @@ export async function searchEpics(
       });
     } catch (error) {
       if (
+        error instanceof Error &&
+        isQueryComplexityError(error.message) &&
+        (!(error instanceof GlabError) ||
+          error.kind === "complexity" ||
+          error.kind === "other")
+      ) {
+        return splitComplexity();
+      }
+      if (
         !(error instanceof GlabError) ||
         !["forbidden", "not_found"].includes(error.kind)
       )
@@ -358,35 +388,14 @@ export async function searchEpics(
       pool.cancel(error);
       throw error;
     }
+    if (result.errors?.some((error) => isQueryComplexityError(error.message))) {
+      return splitComplexity();
+    }
     if (
       !result.data ||
       (!jobs.some((_, index) => Object.hasOwn(result.data!, `g${index}`)) &&
         result.errors?.length)
     ) {
-      // Servers can reject a large query before resolving aliases; smaller batches preserve support.
-      if (
-        jobs.length > 1 &&
-        result.errors?.some((error) =>
-          /complexity|too (large|many)|exceeds.*limit/i.test(error.message),
-        )
-      ) {
-        const message = result.errors.map((error) => error.message).join(" ");
-        const budget = /complexity of (\d+).*max complexity of (\d+)/i.exec(
-          message,
-        );
-        const estimate = budget
-          ? Math.floor(
-              ((jobs.length * Number(budget[2])) / Number(budget[1])) * 0.9,
-            )
-          : Math.ceil(jobs.length / 2);
-        const size = Math.max(1, Math.min(jobs.length - 1, estimate));
-        const cache = cacheFor(settings, api);
-        cache.batchSize = Math.min(cache.batchSize ?? ALIAS_BATCH_SIZE, size);
-        const smaller: PageJob[][] = [];
-        for (let i = 0; i < jobs.length; i += size)
-          smaller.push(jobs.slice(i, i + size));
-        return (await Promise.all(smaller.map((chunk) => batch(chunk)))).flat();
-      }
       throw unavailable();
     }
     if (!result.data.currentUser) {
@@ -431,9 +440,14 @@ export async function searchEpics(
       pending = [];
       for (const result of settled) {
         if (result.status !== "fulfilled") continue;
-        for (const { job, connection } of result.value) {
+        for (const { job, connection, complexity } of result.value) {
           if (!connection) {
-            warnings.push(`Personal Epic search unavailable in ${job.group}.`);
+            if (complexity) available = true;
+            warnings.push(
+              complexity
+                ? `Personal Epic search unavailable in ${job.group} (query complexity limit).`
+                : `Personal Epic search unavailable in ${job.group}.`,
+            );
             continue;
           }
           available = true;

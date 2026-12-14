@@ -40,9 +40,11 @@ workspace's group and descendants; outside a GitLab workspace it merges accessib
 top-level groups. An optional group path can narrow **All** without being required
 for normal browsing. Every scope supports state and keyword filters.
 
-Epic requests batch group/scope queries into GraphQL aliases, with at most 20
-aliases per batch and four requests in flight. Batches adapt to the server's
-complexity budget. Username and group discovery are cached for ten minutes;
+Epic requests batch group/scope queries into GraphQL aliases, with four
+aliases per cold-start batch and four requests in flight. Batches adapt to the server's
+complexity budget. Both CLI and JSON complexity errors transparently bisect
+batches; only a single alias that still exceeds the budget produces a warning.
+Username and group discovery are cached for ten minutes;
 Refresh invalidates that discovery, while Epic results retain the existing
 client freshness window. An inaccessible alias leaves a warning and preserves
 other groups' results. Detail relations share bounded concurrency, and

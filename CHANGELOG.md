@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- Fix cold-start complexity handling for glab's nonzero CLI exits as well as
+  GraphQL JSON errors. Start with four aliases, recursively bisect over-budget
+  batches, and warn only when a single alias still exceeds the server budget.
+
 - Keep the upstream scope labels Assigned to me / Created by me / All and the
   state segments Open / Closed / All in the shared Issues/Epics header. Preserve
   the upstream Issues rule that hides All outside a workspace.

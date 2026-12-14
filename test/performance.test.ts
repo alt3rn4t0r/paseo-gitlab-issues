@@ -143,12 +143,12 @@ test("warm searches use one batch and refresh result data without caching epics"
   );
 });
 
-test("batches contain at most 20 aliases and run with concurrency no greater than four", async () => {
+test("batches conservatively contain at most four aliases and run with concurrency no greater than four", async () => {
   const roots = Array.from({ length: 125 }, (_, i) => "group" + i);
   const { api, counts } = fixture(roots, {
     batch: async (query) => {
       const pages = aliases(query);
-      assert.ok(pages.length <= 20);
+      assert.ok(pages.length <= 4);
       await pause(5);
       return {
         data: {
@@ -162,7 +162,7 @@ test("batches contain at most 20 aliases and run with concurrency no greater tha
   });
   const r = await searchEpics(input, settings, api);
   assert.equal(r.epics.length, 125);
-  assert.equal(counts.batches, 7);
+  assert.equal(counts.batches, 32);
   assert.equal(counts.max, 4);
 });
 
@@ -386,11 +386,11 @@ test("details request independent relations concurrently within the same limit",
 });
 
 test("server complexity limits are learned so subsequent requests avoid oversized retries", async () => {
-  const roots = Array.from({ length: 12 }, (_, i) => "root" + i);
+  const roots = Array.from({ length: 4 }, (_, i) => "root" + i);
   const { api, counts } = fixture(roots, {
     batch: (query) => {
       const pages = aliases(query);
-      if (pages.length > 5)
+      if (pages.length > 1)
         return {
           errors: [
             {
@@ -412,10 +412,10 @@ test("server complexity limits are learned so subsequent requests avoid oversize
   const a = await searchEpics(input, settings, api);
   const before = counts.batches;
   const b = await searchEpics(input, settings, api);
-  assert.equal(a.epics.length, 12);
+  assert.equal(a.epics.length, 4);
   assert.deepEqual(a.epics, b.epics);
-  assert.equal(before, 4);
-  assert.equal(counts.batches - before, 3);
+  assert.equal(before, 7);
+  assert.equal(counts.batches - before, 4);
 });
 
 test("failed identity discovery is invalidated and a later authenticated request can recover", async () => {
@@ -452,4 +452,111 @@ test("a changed authenticated identity invalidates discovery before reusing pers
   assert.equal(result.epics.length, 1);
   assert.equal(counts.identity, 2);
   assert.equal(counts.groups, 2);
+});
+
+test("a cold first CLI complexity error recursively bisects to successful single aliases", async () => {
+  const { api, counts } = fixture(["a", "b", "c", "d"], {
+    batch: (query) => {
+      const pages = aliases(query);
+      if (pages.length > 1)
+        throw new GlabError(
+          "other",
+          "glab failed: glab: Query has complexity of 614, which exceeds max complexity of 300",
+        );
+      return {
+        data: {
+          currentUser: { username: "alice" },
+          [pages[0].alias]: groupResult(pages[0].group),
+        },
+      };
+    },
+  });
+  const result = await searchEpics(input, settings, api);
+  assert.deepEqual(
+    result.epics.map((e) => e.groupPath),
+    ["a", "b", "c", "d"],
+  );
+  assert.deepEqual(result.warnings, []);
+  assert.equal(counts.batches, 7);
+  assert.ok(counts.max <= 4);
+});
+
+test("a single JSON alias over budget becomes a warning and keeps the other group results", async () => {
+  const { api } = fixture(["good", "bad"], {
+    batch: (query) => {
+      const pages = aliases(query);
+      if (pages.some((page) => page.group === "bad"))
+        return {
+          errors: [
+            {
+              message:
+                "Query has complexity of 614, which exceeds max complexity of 300",
+            },
+          ],
+        };
+      return {
+        data: {
+          currentUser: { username: "alice" },
+          [pages[0].alias]: groupResult("good"),
+        },
+      };
+    },
+  });
+  const result = await searchEpics(input, settings, api);
+  assert.deepEqual(
+    result.epics.map((e) => e.groupPath),
+    ["good"],
+  );
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /bad.*complexity/);
+});
+
+test("single CLI aliases over budget return status ok with warnings instead of unfiltered fallback", async () => {
+  const { api } = fixture(["bad"], {
+    batch: () => {
+      throw new GlabError(
+        "complexity",
+        "Query has complexity of 614, which exceeds max complexity of 300",
+      );
+    },
+  });
+  const result = await listEpics(
+    { scope: "assigned_to_me", state: "all", search: "" },
+    settings,
+    api,
+  );
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(result.epics, []);
+  assert.equal(result.personalFiltersAvailable, true);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /complexity/);
+});
+
+test("fresh metadata after invalidation still splits complexity errors without learned limits", async () => {
+  const { api } = fixture(["a", "b"], {
+    batch: (query) => {
+      const pages = aliases(query);
+      if (pages.length > 1)
+        return {
+          errors: [
+            {
+              message:
+                "Query has complexity of 614, which exceeds max complexity of 300",
+            },
+          ],
+        };
+      return {
+        data: {
+          currentUser: { username: "alice" },
+          [pages[0].alias]: groupResult(pages[0].group),
+        },
+      };
+    },
+  });
+  const first = await searchEpics(input, settings, api);
+  invalidateEpicMetadata(settings, api);
+  const cold = await searchEpics(input, settings, api);
+  assert.deepEqual(cold, first);
+  assert.deepEqual(cold.warnings, []);
 });

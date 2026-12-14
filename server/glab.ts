@@ -16,6 +16,7 @@ export type GlabErrorKind =
   | "missing"
   | "not_found"
   | "forbidden"
+  | "complexity"
   | "other";
 
 export class GlabError extends Error {
@@ -30,6 +31,10 @@ export class GlabError extends Error {
 }
 
 const resolved = new Map<string, string>();
+
+export function isQueryComplexityError(message: string): boolean {
+  return /query (?:has )?complexity|query is too complex|complexity[^\n]*exceeds|max(?:imum)? (?:query )?complexity/i.test(message);
+}
 
 function isMissingBinary(error: unknown): boolean {
   return (error as { code?: unknown } | undefined)?.code === "ENOENT";
@@ -89,6 +94,10 @@ function classifyFailure(host: string, error: unknown): GlabError {
   const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
   const firstLine =
     stderr.split("\n").find((line) => line.trim()) ?? String(error);
+  // Complexity scores can themselves contain 401/403/404; they are not HTTP status codes.
+  if (isQueryComplexityError(stderr)) {
+    return new GlabError("complexity", `glab failed for ${host}: ${firstLine}`, host);
+  }
   if (
     /401|unauthorized|not authenticated|no token|authentication|has not been authenticated/i.test(
       stderr,
