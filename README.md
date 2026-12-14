@@ -40,6 +40,14 @@ workspace's group and descendants; outside a GitLab workspace it merges accessib
 top-level groups. An optional group path can narrow **Everyone** without being required
 for normal browsing. Every scope supports state and keyword filters.
 
+Epic requests batch group/scope queries into GraphQL aliases, with at most 20
+aliases per batch and four requests in flight. Batches adapt to the server's
+complexity budget. Username and group discovery are cached for ten minutes;
+Refresh invalidates that discovery, while Epic results retain the existing
+client freshness window. An inaccessible alias leaves a warning and preserves
+other groups' results. Detail relations share bounded concurrency, and
+authentication failures cancel queued and running requests.
+
 Both views share one header component: search first, then Scope, State and
 Refresh in that order. On narrow panels each segmented control wraps as a whole
 group. Optional group input and notices remain below the filters. Everyone is

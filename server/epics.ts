@@ -25,8 +25,11 @@ import {
   accessibleEpicGroups,
   EpicSearchUnavailable,
   mergeEpics,
+  invalidateEpicMetadata,
   searchEpics,
 } from "./epic-search.ts";
+
+import { createRequestPool } from "./request-pool.ts";
 
 type Api = typeof glabApi;
 interface Group {
@@ -133,6 +136,7 @@ export async function listEpics(
   api: Api = glabApi,
   remoteOf = readRemote,
 ): Promise<RpcOutput<typeof listEpicsRpc>> {
+  if (input.refresh) invalidateEpicMetadata(settings, api);
   if (input.scope) return listScopedEpics(input, settings, api, remoteOf);
   let host = settings.host;
   try {
@@ -246,6 +250,7 @@ async function listScopedEpics(
             settings.glabPath,
           );
           current = { ...settings, host: remote.host };
+          if (input.refresh) invalidateEpicMetadata(current, api);
           if (project.namespace.kind === "group")
             return (roots = [project.namespace.full_path]);
           warnings.push(
@@ -267,7 +272,8 @@ async function listScopedEpics(
     return (roots = await accessibleEpicGroups(current, api, warnings));
   }
   try {
-    if (input.scope === "all") await allRoots();
+    if (input.scope === "all" && (input.directory || input.group?.trim()))
+      await allRoots();
     try {
       const result = await searchEpics(
         {
@@ -345,6 +351,7 @@ export async function getEpic(
   settings: ResolvedSettings,
   api: Api = glabApi,
 ): Promise<RpcOutput<typeof getEpicRpc>> {
+  api = createRequestPool(api, 4).api;
   const { host, group, iid } = input;
   try {
     const base = `groups/${encodeURIComponent(group)}/epics/${iid}`;
@@ -370,78 +377,81 @@ export async function getEpic(
         return [];
       }
     }
-    // Sequential requests keep CLI subprocess use bounded and stop promptly on authentication errors.
-    const childRaw = await optional<GitLabEpic>("epics", "Child epics");
-    const issueRaw = await optional<GitLabIssue>("issues", "Linked issues");
-    const notes = await optional<GitLabNote>(
-      "notes",
-      "Discussion",
-      `groups/${encodeURIComponent(group)}/epics/${raw.id}/notes?sort=asc&order_by=created_at`,
-    );
     const epic = toEpic(host, raw, group);
-    if (raw.parent_id || raw._links?.parent) {
-      let parent: EpicSummary | null = null;
-      const target = parentTarget(raw._links?.parent);
-      if (target) {
-        try {
-          const found = await api<GitLabEpic>(
-            host,
-            target.endpoint,
-            settings.glabPath,
-          );
-          const parentGroup = await api<Group>(
-            host,
-            `groups/${target.group}`,
-            settings.glabPath,
-          );
-          parent = {
-            ...epicSummary(host, found, parentGroup.full_path),
-            groupPath: parentGroup.full_path,
-          };
-        } catch (error) {
-          if (!epicUnavailable(error)) throw error;
-        }
-      }
-      // Older GitLab versions can omit the link; inaccessible links also use this fallback.
-      if (!parent && raw.parent_id) {
-        let ancestors: Group[] = [];
-        try {
-          ancestors = await groups(
-            api,
-            host,
-            group,
-            settings.glabPath,
-            warnings,
-          );
-        } catch (error) {
-          if (!epicUnavailable(error)) throw error;
-        }
-        for (const ancestor of ancestors) {
+    async function resolveParent() {
+      if (raw.parent_id || raw._links?.parent) {
+        let parent: EpicSummary | null = null;
+        const target = parentTarget(raw._links?.parent);
+        if (target) {
           try {
-            const candidates = await pages<GitLabEpic>(
-              api,
-              host,
-              `groups/${ancestor.id}/epics?state=all&include_descendant_groups=false`,
-              settings.glabPath,
-              warnings,
-              "Parent lookup",
-            );
-            const found = candidates.find((item) => item.id === raw.parent_id);
-            if (found) {
-              parent = epicSummary(host, found, ancestor.full_path);
-              break;
-            }
+            const [found, parentGroup] = await Promise.all([
+              api<GitLabEpic>(host, target.endpoint, settings.glabPath),
+              api<Group>(host, `groups/${target.group}`, settings.glabPath),
+            ]);
+            parent = {
+              ...epicSummary(host, found, parentGroup.full_path),
+              groupPath: parentGroup.full_path,
+            };
           } catch (error) {
             if (!epicUnavailable(error)) throw error;
           }
         }
+        // Older GitLab versions can omit the link; inaccessible links also use this fallback.
+        if (!parent && raw.parent_id) {
+          let ancestors: Group[] = [];
+          try {
+            ancestors = await groups(
+              api,
+              host,
+              group,
+              settings.glabPath,
+              warnings,
+            );
+          } catch (error) {
+            if (!epicUnavailable(error)) throw error;
+          }
+          const parents = await Promise.all(
+            ancestors.map(async (ancestor) => {
+              try {
+                const candidates = await pages<GitLabEpic>(
+                  api,
+                  host,
+                  `groups/${ancestor.id}/epics?state=all&include_descendant_groups=false`,
+                  settings.glabPath,
+                  warnings,
+                  "Parent lookup",
+                );
+                const found = candidates.find(
+                  (item) => item.id === raw.parent_id,
+                );
+                if (found) {
+                  return epicSummary(host, found, ancestor.full_path);
+                }
+              } catch (error) {
+                if (!epicUnavailable(error)) throw error;
+              }
+              return null;
+            }),
+          );
+          parent = parents.find((candidate) => candidate !== null) ?? null;
+        }
+        epic.parent = parent;
+        if (!parent)
+          warnings.push(
+            "Parent epic is inaccessible or outside the fetched pages.",
+          );
       }
-      epic.parent = parent;
-      if (!parent)
-        warnings.push(
-          "Parent epic is inaccessible or outside the fetched pages.",
-        );
     }
+    const [childRaw, issueRaw, notes] = await Promise.all([
+      optional<GitLabEpic>("epics", "Child epics"),
+      optional<GitLabIssue>("issues", "Linked issues"),
+      optional<GitLabNote>(
+        "notes",
+        "Discussion",
+        `groups/${encodeURIComponent(group)}/epics/${raw.id}/notes?sort=asc&order_by=created_at`,
+      ),
+      resolveParent(),
+    ]);
     const children = childRaw.map((item) => epicSummary(host, item, group));
     const issues = issueRaw.map((item) => toIssue(host, item));
     return {

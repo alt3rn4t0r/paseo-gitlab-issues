@@ -8,6 +8,8 @@ import {
 } from "../client/logic.ts";
 import {
   epicWorkItemsQuery,
+  epicWorkItemsBatchQuery,
+  invalidateEpicMetadata,
   searchEpics,
   toWorkItemEpic,
   mergeEpics,
@@ -51,7 +53,31 @@ function fake(
     endpoint: string,
     _path: string,
     fields: Record<string, string> = {},
-  ): Promise<T> => handler(endpoint, fields) as T;
+  ): Promise<T> => {
+    const aliases = [...(fields.query ?? "").matchAll(/(g\d+): (group\()/g)];
+    if (endpoint === "graphql" && aliases.length) {
+      const data: Record<string, unknown> = {
+        currentUser: { username: "alice" },
+      };
+      const errors: unknown[] = [];
+      for (let index = 0; index < aliases.length; index++) {
+        const alias = aliases[index];
+        const start = alias.index! + alias[1].length + 2;
+        const end =
+          index + 1 < aliases.length
+            ? aliases[index + 1].index!
+            : fields.query.lastIndexOf("}");
+        const result = (await handler(endpoint, {
+          ...fields,
+          query: `query { ${fields.query.slice(start, end).trim()} }`,
+        })) as { data?: { group?: unknown }; errors?: unknown[] };
+        if (result.data) data[alias[1]] = result.data.group;
+        if (result.errors) errors.push(...result.errors);
+      }
+      return { data, errors } as T;
+    }
+    return handler(endpoint, fields) as T;
+  };
 }
 function personalApi(handler: (query: string) => unknown): typeof glabApi {
   return fake((endpoint, fields) => {
@@ -304,6 +330,7 @@ test("GraphQL authentication errors never fall back to unfiltered epics", async 
       { scope: "assigned_to_me", state: "opened", search: "" },
       settings,
       fake((endpoint) => {
+        if (endpoint.startsWith("groups?")) return [];
         assert.equal(endpoint, "graphql");
         if (response) return response;
         throw new GlabError("auth", "401", host);

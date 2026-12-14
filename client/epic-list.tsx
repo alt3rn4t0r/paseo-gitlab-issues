@@ -4,8 +4,12 @@ import {
   type PluginHostProps,
 } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   listEpicsRpc,
@@ -52,6 +56,8 @@ export function WorkItemList(props: Props) {
 
 function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
   const list = useRpc(listEpicsRpc);
+  const queryClient = useQueryClient();
+  const refreshNext = useRef(false);
   const settings = useSettings(gitlabSettings);
   const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,24 +72,29 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
     );
     return () => clearTimeout(timer);
   }, [group, searchText]);
+  const queryKey = [
+    "gitlab-epics",
+    directory ?? null,
+    settings.status === "ready" ? settings.values.host : null,
+    scope,
+    filters.group,
+    state,
+    filters.search,
+  ];
   const result = useQuery({
-    queryKey: [
-      "gitlab-epics",
-      directory ?? null,
-      settings.status === "ready" ? settings.values.host : null,
-      scope,
-      filters.group,
-      state,
-      filters.search,
-    ],
-    queryFn: () =>
-      list({
+    queryKey,
+    queryFn: () => {
+      const refresh = refreshNext.current;
+      refreshNext.current = false;
+      return list({
         directory,
         scope,
         group: filters.group,
         state,
         search: filters.search,
-      }),
+        refresh,
+      });
+    },
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });
@@ -126,7 +137,12 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
         state={state}
         onState={setState}
         refreshing={result.isFetching}
-        onRefresh={() => void result.refetch()}
+        onRefresh={() => {
+          refreshNext.current = true;
+          void queryClient
+            .cancelQueries({ queryKey, exact: true })
+            .then(() => result.refetch());
+        }}
         group={
           scope === "all" ? { value: group, onChange: setGroup } : undefined
         }

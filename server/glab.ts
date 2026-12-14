@@ -67,6 +67,7 @@ export async function glabApi<T>(
   endpoint: string,
   glabPath: string,
   fields: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const glab = await findGlab(glabPath);
   try {
@@ -75,6 +76,7 @@ export async function glabApi<T>(
       args.push("-f", `${key}=${value}`);
     const { stdout } = await execCommand(glab, [...args, endpoint], {
       timeout: 20_000,
+      signal,
       maxBuffer: 20 * 1024 * 1024,
     });
     return JSON.parse(stdout) as T;

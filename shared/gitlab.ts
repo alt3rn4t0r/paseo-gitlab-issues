@@ -217,6 +217,7 @@ export const listEpicsRpc = defineRpc({
     directory: z.string().optional(),
     group: z.string().optional(),
     scope: ScopeSchema.optional(),
+    refresh: z.boolean().optional(),
     state: StateSchema,
     search: z.string(),
   }),

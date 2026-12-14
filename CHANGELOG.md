@@ -2,6 +2,13 @@
 
 ## 0.3.0
 
+- Batch Epic group queries with aliases and bounded concurrency; adapt batches to
+  server complexity limits while preserving successful aliases on partial errors.
+- Cache username and top-level group discovery for ten minutes; Refresh clears
+  this metadata without adding a server-side Epic result cache.
+- Fetch independent detail relations concurrently and cancel queued/running
+  requests promptly on authentication failures.
+
 - Share the Issues/Epics header layout: search first, then scope, state and refresh
   in one wrapping row. Keep optional group input and notices below the filters.
 - Rename the scope label All to Everyone in both views (value remains `all`),
