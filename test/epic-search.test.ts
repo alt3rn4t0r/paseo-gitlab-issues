@@ -93,7 +93,7 @@ function personalApi(handler: (query: string) => unknown): typeof glabApi {
 test("Epic and Issue scope labels, states and default scopes are shared", () => {
   assert.deepEqual(
     ISSUE_SCOPES.map((option) => option.label),
-    ["Assigned to me", "Created by me", "Everyone"],
+    ["Assigned to me", "Created by me", "All"],
   );
   assert.deepEqual(
     ISSUE_STATES.map((option) => option.label),

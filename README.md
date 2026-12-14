@@ -27,17 +27,17 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 ## Epics
 
 Switch between **Issues** and **Epics** in the screen or workspace panel. Both
-views use the same scope labels (**Assigned to me**, **Created by me**, **Everyone**),
+views use the same scope labels (**Assigned to me**, **Created by me**, **All**),
 state filters (**Open**, **Closed**, **All**), search and label presentation. The
-initial scope matches Issues: **Everyone** in a workspace, **Assigned to me** on the
+initial scope matches Issues: **All** in a workspace, **Assigned to me** on the
 standalone screen.
 
 Personal scopes query the current user and accessible top-level groups through
 GitLab, then search Epic work items including descendants. They use the
 configured GitLab host independently of the workspace remote. Results from all
-groups are merged, deduplicated and sorted by update time. **Everyone** uses the GitLab
+groups are merged, deduplicated and sorted by update time. **All** uses the GitLab
 workspace's group and descendants; outside a GitLab workspace it merges accessible
-top-level groups. An optional group path can narrow **Everyone** without being required
+top-level groups. An optional group path can narrow **All** without being required
 for normal browsing. Every scope supports state and keyword filters.
 
 Epic requests batch group/scope queries into GraphQL aliases, with at most 20
@@ -50,8 +50,9 @@ authentication failures cancel queued and running requests.
 
 Both views share one header component: search first, then Scope, State and
 Refresh in that order. On narrow panels each segmented control wraps as a whole
-group. Optional group input and notices remain below the filters. Everyone is
-the scope label; All remains the state label. The scope value is still `all`.
+group. Optional group input and notices remain below the filters. Scope and
+state retain their upstream labels. Issues still hides the All scope outside a
+workspace.
 
 Epic details include state, description, labels, effective start/due dates, the
 parent epic, direct child epics, linked issues and non-system discussion notes.
@@ -74,15 +75,15 @@ from the detail view includes the full REST relationship summary.
 
 Assigned/created scopes require GitLab's GraphQL Epic work-item filters. On older
 versions or instances without this capability, the view explicitly reports which
-filters are unavailable, disables them, and shows **Everyone** using the REST Epics API
+filters are unavailable, disables them, and shows **All** using the REST Epics API
 when available. Unsupported REST access produces an unavailable message instead
 of an empty success. Personal namespaces do not have epics. Authentication errors
 remain visible and do not change your glab login.
 
 Limitations:
 
-- Scope **Everyone** includes the selected workspace group and its descendants. Personal
-  scopes and standalone **Everyone** search accessible top-level groups and descendants.
+- Scope **All** includes the selected workspace group and its descendants. Personal
+  scopes and standalone **All** search accessible top-level groups and descendants.
   Parent/child navigation can cross unrelated groups.
 - Each Epic collection is capped at 1,000 entries, with an explicit warning if
   the limit is reached. The fallback parent scan uses the same bound across

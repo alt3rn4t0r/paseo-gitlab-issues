@@ -105,7 +105,7 @@ function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
   useEffect(() => {
     if (capabilities === false && scope !== "all") {
       setNotice(
-        "Assigned to me and Created by me are unavailable on this GitLab version. Showing Everyone epics.",
+        "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics.",
       );
       setScope("all");
     }

@@ -51,10 +51,10 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 ## Epics
 
 The Epics view uses the same scope labels, state filters and initial scope as
-Issues: Everyone in a workspace, Assigned to me on the standalone screen. Personal
+Issues: All in a workspace, Assigned to me on the standalone screen. Personal
 scopes search your accessible groups and descendants on the configured host.
-Everyone uses the workspace's GitLab group and descendants, or accessible top-level
-groups outside a GitLab workspace. An optional group path can narrow Everyone.
+All uses the workspace's GitLab group and descendants, or accessible top-level
+groups outside a GitLab workspace. An optional group path can narrow All.
 Results show their source group and are merged by update time without duplicates.
 
 Read dates, labels, parent/child epics, linked issues and discussion. Parent links
@@ -66,7 +66,7 @@ and the detail send workflow include REST relationship summaries. The send dialo
 also includes discussion notes. Choose a project explicitly for a new agent.
 
 Personal filters require GraphQL Epic work-item support. If unavailable, the UI
-names and disables the unsupported filters and falls back to REST Everyone with an
+names and disables the unsupported filters and falls back to REST All with an
 explicit notice. Unsupported REST endpoints also report unavailability. Details
 still require REST Epic access. Pagination is bounded with incomplete-data
 warnings, and descriptions are capped at 20,000 characters. This uses the existing
