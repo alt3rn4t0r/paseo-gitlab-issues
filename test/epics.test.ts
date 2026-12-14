@@ -518,3 +518,30 @@ test("child epics and linked issues keep their own group and project across unre
   assert.match(result.epic.attachment.text, /other\/children&7/);
   assert.match(result.epic.attachment.text, /other\/project#5/);
 });
+
+test('review #4: epic/work-item URLs preserve namespace across deployment prefixes',()=>{
+  for(const kind of ['epics','work_items']){
+    assert.deepEqual(parseEpicReference(`https://${host}:8443/gitlab/groups/other/sub/-/${kind}/42`),{host:`${host}:8443`,group:'other/sub',iid:42});
+    assert.deepEqual(parseEpicReference(`https://${host}/groups/other/sub/-/${kind}/42`),{host,group:'other/sub',iid:42});
+  }
+});
+
+test('review #4: child work-item URLs resolve their own group and unknown URLs never use the current group',async()=>{
+  const result=await getEpic({kind:'epic',host,group:'team/platform',iid:2},settings,fake(endpoint=>{
+    if(endpoint.endsWith('/epics/2'))return raw();
+    if(endpoint.includes('/epics/2/epics?'))return [raw({id:9,iid:42,web_url:`https://${host}/gitlab/groups/other/sub/-/work_items/42`}),raw({id:10,iid:43,web_url:'https://example.com/unrecognized'})];
+    return [];
+  }));
+  assert.equal(result.status,'ok');if(result.status!=='ok')return;
+  assert.equal(result.children.length,1);assert.equal(result.children[0].groupPath,'other/sub');
+  assert.match(result.warnings[0],/Source group unavailable for child epic 43/);
+  assert.ok(!result.epic.attachment.text.includes('team/platform&43'));
+});
+
+test('review #4: an exact work-item attachment URL targets the right REST group with a deployment prefix',async()=>{
+  const calls:string[]=[];
+  const result=await searchEpicAttachments({query:`https://${host}/gitlab/groups/other/sub/-/work_items/42`},settings,fake(endpoint=>{
+    calls.push(endpoint);if(endpoint==='groups/other%2Fsub/epics/42')return raw({iid:42,web_url:`https://${host}/gitlab/groups/other/sub/-/work_items/42`});return [];
+  }));
+  assert.equal(result.items[0].identifier,'other/sub&42');assert.equal(calls[0],'groups/other%2Fsub/epics/42');
+});

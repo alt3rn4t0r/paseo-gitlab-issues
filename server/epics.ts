@@ -461,7 +461,16 @@ export async function getEpic(
       ),
       resolveParent(),
     ]);
-    const children = childRaw.map((item) => epicSummary(host, item, group));
+    const children = childRaw.flatMap((item) => {
+      try {
+        return [epicSummary(host, item, "")];
+      } catch {
+        warnings.push(
+          `Source group unavailable for child epic ${item.iid}; open it in GitLab.`,
+        );
+        return [];
+      }
+    });
     const issues = issueRaw.map((item) => toIssue(host, item));
     return {
       status: "ok",

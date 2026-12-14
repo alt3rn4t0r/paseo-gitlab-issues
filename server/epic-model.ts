@@ -21,6 +21,8 @@ export interface GitLabEpic {
   due_date_from_inherited_source?: string | null;
   parent_id?: number | null;
   _links?: { parent?: string | null } | null;
+  references?: { full?: string };
+  group?: { full_path?: string };
 }
 
 export function parseEpicReference(
@@ -35,9 +37,10 @@ export function parseEpicReference(
       !/^[a-z0-9][a-z0-9.-]*(:\d+)?$/i.test(url.host)
     )
       return null;
-    const match = /^\/groups\/(.+?)\/-\/epics\/([1-9]\d*)\/?$/.exec(
-      url.pathname,
-    );
+    const match =
+      /(?:^|\/)groups\/(.+?)\/-\/(?:epics|work_items)\/([1-9]\d*)\/?$/.exec(
+        url.pathname,
+      );
     return match
       ? { host: url.host.toLowerCase(), group: match[1], iid: Number(match[2]) }
       : null;
@@ -51,7 +54,15 @@ export function epicSummary(
   raw: GitLabEpic,
   fallbackGroup: string,
 ): EpicSummary {
-  const groupPath = parseEpicReference(raw.web_url)?.group ?? fallbackGroup;
+  const groupPath =
+    parseEpicReference(raw.web_url)?.group ??
+    raw.group?.full_path ??
+    (raw.references?.full
+      ? parseEpicReference(raw.references.full)?.group
+      : undefined) ??
+    fallbackGroup;
+  if (!groupPath)
+    throw new Error(`Cannot resolve the source group of epic ${raw.iid}.`);
   return {
     id: `${host}/epic/${raw.id}`,
     host,
