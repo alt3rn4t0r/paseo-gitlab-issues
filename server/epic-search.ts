@@ -80,12 +80,12 @@ async function graphql<T>(
       );
     }
     throw new EpicSearchUnavailable(
-      "Personal Epic search is unavailable on this GitLab instance. Assigned to me and Created by me filters are unavailable; use All instead.",
+      "Personal Epic search is unavailable on this GitLab instance. Assigned to me and Created by me filters are unavailable; use Everyone instead.",
     );
   }
   if (!result.data)
     throw new EpicSearchUnavailable(
-      "Personal Epic search is unavailable on this GitLab instance. Assigned to me and Created by me filters are unavailable; use All instead.",
+      "Personal Epic search is unavailable on this GitLab instance. Assigned to me and Created by me filters are unavailable; use Everyone instead.",
     );
   return result.data;
 }
@@ -248,7 +248,7 @@ export async function searchEpics(
   }
   if (!available)
     throw new EpicSearchUnavailable(
-      "Personal Epic search is unavailable in your groups. Assigned to me and Created by me filters are unavailable; use All instead.",
+      "Personal Epic search is unavailable in your groups. Assigned to me and Created by me filters are unavailable; use Everyone instead.",
     );
   return { epics: mergeEpics(epics, input.limit), warnings };
 }

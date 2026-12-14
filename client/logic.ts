@@ -178,7 +178,7 @@ export function relativeTime(value: string, now = Date.now()): string {
 export const ISSUE_SCOPES: { value: Scope; label: string }[] = [
   { value: "assigned_to_me", label: "Assigned to me" },
   { value: "created_by_me", label: "Created by me" },
-  { value: "all", label: "All" },
+  { value: "all", label: "Everyone" },
 ];
 export const ISSUE_STATES: { value: IssueState; label: string }[] = [
   { value: "opened", label: "Open" },

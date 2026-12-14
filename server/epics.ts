@@ -291,7 +291,7 @@ async function listScopedEpics(
         throw error;
     }
     warnings.push(
-      "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics using the REST API.",
+      "Assigned to me and Created by me are unavailable on this GitLab version. Showing Everyone epics using the REST API.",
     );
     const all = await allRoots();
     const epics: ReturnType<typeof toEpic>[] = [];
@@ -488,7 +488,7 @@ export async function searchEpicAttachments(
     } catch (error) {
       if (epicUnavailable(error))
         throw new Error(
-          "Personal Epic search is unavailable. Use the All view or paste an exact Epic URL or reference.",
+          "Personal Epic search is unavailable. Use the Everyone view or paste an exact Epic URL or reference.",
         );
       throw error;
     }

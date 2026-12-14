@@ -96,7 +96,7 @@ export function Segmented<Value extends string>({
   onChange: (value: Value) => void;
 }) {
   return (
-    <View style={{ flexDirection: "row", gap: 4 }}>
+    <View style={{ flexDirection: "row", flexShrink: 0, gap: 4 }}>
       {options.map((option) => (
         <Chip
           key={option.value}

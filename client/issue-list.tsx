@@ -4,7 +4,7 @@ import {
   useSettings,
   type PluginHostProps,
 } from "@getpaseo/plugin/client";
-import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
@@ -21,12 +21,13 @@ import {
   errorMessage,
   LabelPill,
   relativeTime,
-  Segmented,
   StateIcon,
   type Theme,
 } from "./ui-kit";
 
-import { ISSUE_SCOPES as SCOPES, ISSUE_STATES as STATES, defaultIssueScope } from "./logic";
+import { ISSUE_SCOPES as SCOPES, defaultIssueScope } from "./logic";
+import { ListControls } from "./list-controls";
+import { createListStyles } from "./list-styles";
 
 const GLAB_INSTALL_URL = "https://gitlab.com/gitlab-org/cli#installation";
 
@@ -74,7 +75,7 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
     await queryClient.invalidateQueries({ queryKey: ["gitlab-issues"] });
   }
 
-  const styles = useMemo(() => createStyles(theme, layout.compact), [theme, layout.compact]);
+  const styles = useMemo(() => createListStyles(theme, layout.compact), [theme, layout.compact]);
   const scopes = directory ? SCOPES : SCOPES.filter((option) => option.value !== "all");
 
   // Filters mean nothing until the user can list issues.
@@ -91,28 +92,21 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
   return (
     <View style={styles.root}>
       {showControls ? (
-        <View style={styles.controls}>
-          <TextInput
-            value={searchText}
-            onChangeText={setSearchText}
-            placeholder="Search issues"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            autoCorrect={false}
-            autoCapitalize="none"
-            style={styles.search}
-            accessibilityLabel="Search issues"
-          />
-          <View style={styles.segmentRow}>
-            <Segmented theme={theme} options={scopes} value={scope} onChange={setScope} />
-            <Segmented theme={theme} options={STATES} value={state} onChange={setState} />
-            <Chip
-              theme={theme}
-              label={issues.isFetching ? "Refreshing…" : "Refresh"}
-              onPress={() => void issues.refetch()}
-            />
-          </View>
-          {header ? <Text style={styles.muted}>{header}</Text> : null}
-        </View>
+        <ListControls
+          theme={theme}
+          compact={layout.compact}
+          search={searchText}
+          onSearch={setSearchText}
+          searchLabel="Search issues"
+          scopes={scopes}
+          scope={scope}
+          onScope={setScope}
+          state={state}
+          onState={setState}
+          refreshing={issues.isFetching}
+          onRefresh={() => void issues.refetch()}
+          header={header}
+        />
       ) : null}
 
       {issues.isPending ? (
@@ -243,43 +237,4 @@ function IssueRow({
       </View>
     </Pressable>
   );
-}
-
-function createStyles(theme: Theme, compact: boolean) {
-  const pad = compact ? 12 : 16;
-  return {
-    root: { flex: 1, backgroundColor: theme.colors.surface0 },
-    controls: {
-      padding: pad,
-      gap: 8,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.colors.border,
-    },
-    segmentRow: {
-      flexDirection: "row" as const,
-      flexWrap: "wrap" as const,
-      columnGap: 16,
-      rowGap: 8,
-    },
-    search: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface2,
-      color: theme.colors.foreground,
-      borderRadius: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-    },
-    list: { paddingBottom: pad },
-    loginWrap: { padding: pad },
-    muted: { color: theme.colors.foregroundMuted, fontSize: 12 },
-    error: { color: theme.colors.statusDanger, textAlign: "center" as const },
-    center: {
-      flex: 1,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      padding: pad,
-      gap: 8,
-    },
-  };
 }

@@ -3,9 +3,9 @@ import {
   useSettings,
   type PluginHostProps,
 } from "@getpaseo/plugin/client";
-import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   listEpicsRpc,
@@ -18,7 +18,10 @@ import {
 import { IssueList } from "./issue-list";
 import { Chip, errorMessage, LabelPill, Segmented, StateIcon } from "./ui-kit";
 
-import { ISSUE_SCOPES, ISSUE_STATES, defaultIssueScope } from "./logic";
+import { ISSUE_SCOPES, defaultIssueScope } from "./logic";
+
+import { ListControls } from "./list-controls";
+import { createListStyles } from "./list-styles";
 
 interface Props extends PluginHostProps {
   directory?: string;
@@ -47,7 +50,7 @@ export function WorkItemList(props: Props) {
   );
 }
 
-function EpicList({ theme, directory, onOpen, selectedId }: Props) {
+function EpicList({ theme, layout, directory, onOpen, selectedId }: Props) {
   const list = useRpc(listEpicsRpc);
   const settings = useSettings(gitlabSettings);
   const [scope, setScope] = useState<Scope>(defaultIssueScope(directory));
@@ -91,19 +94,15 @@ function EpicList({ theme, directory, onOpen, selectedId }: Props) {
   useEffect(() => {
     if (capabilities === false && scope !== "all") {
       setNotice(
-        "Assigned to me and Created by me are unavailable on this GitLab version. Showing All epics.",
+        "Assigned to me and Created by me are unavailable on this GitLab version. Showing Everyone epics.",
       );
       setScope("all");
     }
   }, [capabilities, scope]);
-  const inputStyle = {
-    color: theme.colors.foreground,
-    borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: 6,
-    padding: 8,
-    backgroundColor: theme.colors.surface2,
-  };
+  const styles = useMemo(
+    () => createListStyles(theme, layout.compact),
+    [theme, layout.compact],
+  );
   const data = result.data;
   const message = result.isError
     ? errorMessage(result.error)
@@ -111,54 +110,28 @@ function EpicList({ theme, directory, onOpen, selectedId }: Props) {
       ? data.message
       : null;
   return (
-    <View style={{ flex: 1 }}>
-      <View style={{ padding: 12, gap: 8 }}>
-        <Segmented
-          theme={theme}
-          options={ISSUE_SCOPES.map((option) => ({
-            ...option,
-            disabled: capabilities === false && option.value !== "all",
-          }))}
-          value={scope}
-          onChange={setScope}
-        />
-        {notice ? (
-          <Text style={{ color: theme.colors.foregroundMuted }}>{notice}</Text>
-        ) : null}
-        {scope === "all" ? (
-          <TextInput
-            value={group}
-            onChangeText={setGroup}
-            placeholder="Optional group path (otherwise detected automatically)"
-            accessibilityLabel="Epic group path"
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={inputStyle}
-          />
-        ) : null}
-        <TextInput
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder="Search epics"
-          accessibilityLabel="Search epics"
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={inputStyle}
-        />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Segmented
-            theme={theme}
-            options={ISSUE_STATES}
-            value={state}
-            onChange={setState}
-          />
-          <Chip
-            theme={theme}
-            label={result.isFetching ? "Refreshing…" : "Refresh"}
-            onPress={() => void result.refetch()}
-          />
-        </View>
-      </View>
+    <View style={styles.root}>
+      <ListControls
+        theme={theme}
+        compact={layout.compact}
+        search={searchText}
+        onSearch={setSearchText}
+        searchLabel="Search epics"
+        scopes={ISSUE_SCOPES.map((option) => ({
+          ...option,
+          disabled: capabilities === false && option.value !== "all",
+        }))}
+        scope={scope}
+        onScope={setScope}
+        state={state}
+        onState={setState}
+        refreshing={result.isFetching}
+        onRefresh={() => void result.refetch()}
+        group={
+          scope === "all" ? { value: group, onChange: setGroup } : undefined
+        }
+        notice={notice}
+      />
       {result.isPending ? (
         <ActivityIndicator color={theme.colors.foregroundMuted} />
       ) : null}
