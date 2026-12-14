@@ -1,0 +1,308 @@
+import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import type {
+  getEpicRpc,
+  listEpicsRpc,
+  searchEpicAttachmentsRpc,
+  EpicSummary,
+} from "../shared/gitlab";
+import {
+  glabApi,
+  GlabError,
+  toIssue,
+  type GitLabIssue,
+  type GitLabNote,
+} from "./glab.ts";
+import { readRemote, failure, type ResolvedSettings } from "./issues.ts";
+import {
+  epicSummary,
+  parseEpicReference,
+  toEpic,
+  withEpicRelations,
+  type GitLabEpic,
+} from "./epic-model.ts";
+
+type Api = typeof glabApi;
+interface Group {
+  id: number;
+  full_path: string;
+  parent_id: number | null;
+}
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
+
+export function epicUnavailable(error: unknown): boolean {
+  return (
+    error instanceof GlabError &&
+    (error.kind === "forbidden" || error.kind === "not_found")
+  );
+}
+function epicFailure(error: unknown, host: string) {
+  return epicUnavailable(error)
+    ? {
+        status: "unavailable" as const,
+        message:
+          "Epics are unavailable for this group (GitLab returned 403/404). Issues are still available.",
+      }
+    : failure(error, host);
+}
+
+/** Bound large responses, but never silently present a partial hierarchy as complete. */
+async function pages<T>(
+  api: Api,
+  host: string,
+  endpoint: string,
+  glabPath: string,
+  warnings: string[],
+  label: string,
+): Promise<T[]> {
+  const result: T[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const batch = await api<T[]>(
+      host,
+      `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=${PAGE_SIZE}&page=${page}`,
+      glabPath,
+    );
+    result.push(...batch);
+    if (batch.length < PAGE_SIZE) return result;
+  }
+  warnings.push(
+    `${label}: only the first ${MAX_PAGES * PAGE_SIZE} entries are shown.`,
+  );
+  return result;
+}
+
+async function groups(
+  api: Api,
+  host: string,
+  group: string | number,
+  glabPath: string,
+  warnings: string[],
+): Promise<Group[]> {
+  const result: Group[] = [];
+  const visited = new Set<number>();
+  let next: string | number | null = group;
+  while (next !== null) {
+    let entry: Group;
+    try {
+      entry = await api<Group>(
+        host,
+        `groups/${encodeURIComponent(next)}`,
+        glabPath,
+      );
+    } catch (error) {
+      if (!epicUnavailable(error) || !result.length) throw error;
+      warnings.push(
+        "An ancestor group is inaccessible; only accessible groups are shown.",
+      );
+      break;
+    }
+    if (visited.has(entry.id)) break;
+    visited.add(entry.id);
+    result.push(entry);
+    next = entry.parent_id;
+  }
+  return result;
+}
+
+export async function listEpics(
+  input: RpcInput<typeof listEpicsRpc>,
+  settings: ResolvedSettings,
+  api: Api = glabApi,
+  remoteOf = readRemote,
+): Promise<RpcOutput<typeof listEpicsRpc>> {
+  let host = settings.host;
+  try {
+    let group: string | number = input.group?.trim() ?? "";
+    if (input.directory) {
+      const remote = await remoteOf(input.directory);
+      host = remote.host;
+      const project = await api<{ namespace: { kind: string; id: number } }>(
+        host,
+        `projects/${encodeURIComponent(remote.path)}`,
+        settings.glabPath,
+      );
+      if (project.namespace.kind !== "group")
+        return {
+          status: "unavailable",
+          message: "This project belongs to a personal namespace, not a group.",
+        };
+      group = project.namespace.id;
+    }
+    if (!group)
+      return {
+        status: "unavailable",
+        message:
+          "Open a GitLab workspace, or enter a group path to browse epics.",
+      };
+    const warnings: string[] = [];
+    const ancestors = await groups(
+      api,
+      host,
+      group,
+      settings.glabPath,
+      warnings,
+    );
+    const epics = new Map<string, ReturnType<typeof toEpic>>();
+    let available = false;
+    for (const ancestor of ancestors) {
+      try {
+        const params = new URLSearchParams({
+          state: input.state,
+          search: input.search.trim(),
+          include_descendant_groups: "false",
+          include_ancestor_groups: "false",
+          order_by: "updated_at",
+          sort: "desc",
+          with_labels_details: "true",
+        });
+        const raw = await pages<GitLabEpic>(
+          api,
+          host,
+          `groups/${ancestor.id}/epics?${params}`,
+          settings.glabPath,
+          warnings,
+          ancestor.full_path,
+        );
+        available = true;
+        for (const item of raw) {
+          const epic = toEpic(host, item, ancestor.full_path);
+          epics.set(epic.id, epic);
+        }
+      } catch (error) {
+        if (!epicUnavailable(error)) throw error;
+        warnings.push(`Epics unavailable in ${ancestor.full_path} (403/404).`);
+      }
+    }
+    if (!available)
+      return {
+        status: "unavailable",
+        message:
+          "Epics are unavailable in this group and its ancestors (403/404). Issues are still available.",
+      };
+    return {
+      status: "ok",
+      host,
+      epics: [...epics.values()].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      ),
+      warnings,
+    };
+  } catch (error) {
+    return epicFailure(error, host);
+  }
+}
+
+export async function getEpic(
+  input: RpcInput<typeof getEpicRpc>,
+  settings: ResolvedSettings,
+  api: Api = glabApi,
+): Promise<RpcOutput<typeof getEpicRpc>> {
+  const { host, group, iid } = input;
+  try {
+    const base = `groups/${encodeURIComponent(group)}/epics/${iid}`;
+    const raw = await api<GitLabEpic>(host, base, settings.glabPath);
+    const warnings: string[] = [];
+    async function optional<T>(
+      suffix: string,
+      label: string,
+      endpoint = `${base}/${suffix}`,
+    ): Promise<T[]> {
+      try {
+        return await pages<T>(
+          api,
+          host,
+          endpoint,
+          settings.glabPath,
+          warnings,
+          label,
+        );
+      } catch (error) {
+        if (!epicUnavailable(error)) throw error;
+        warnings.push(`${label} unavailable (403/404).`);
+        return [];
+      }
+    }
+    // Sequential requests keep CLI subprocess use bounded and stop promptly on authentication errors.
+    const childRaw = await optional<GitLabEpic>("epics", "Child epics");
+    const issueRaw = await optional<GitLabIssue>("issues", "Linked issues");
+    const notes = await optional<GitLabNote>(
+      "notes",
+      "Discussion",
+      `groups/${encodeURIComponent(group)}/epics/${raw.id}/notes?sort=asc&order_by=created_at`,
+    );
+    const epic = toEpic(host, raw, group);
+    if (raw.parent_id) {
+      let ancestors: Group[] = [];
+      try {
+        ancestors = await groups(api, host, group, settings.glabPath, warnings);
+      } catch (error) {
+        if (!epicUnavailable(error)) throw error;
+      }
+      let parent: EpicSummary | null = null;
+      for (const ancestor of ancestors) {
+        try {
+          const candidates = await pages<GitLabEpic>(
+            api,
+            host,
+            `groups/${ancestor.id}/epics?state=all&include_descendant_groups=false`,
+            settings.glabPath,
+            warnings,
+            "Parent lookup",
+          );
+          const found = candidates.find((item) => item.id === raw.parent_id);
+          if (found) {
+            parent = epicSummary(host, found, ancestor.full_path);
+            break;
+          }
+        } catch (error) {
+          if (!epicUnavailable(error)) throw error;
+        }
+      }
+      epic.parent = parent;
+      if (!parent)
+        warnings.push(
+          "Parent epic is inaccessible or outside the fetched pages.",
+        );
+    }
+    const children = childRaw.map((item) => epicSummary(host, item, group));
+    const issues = issueRaw.map((item) => toIssue(host, item));
+    return {
+      status: "ok",
+      epic: withEpicRelations(epic, children, issues, warnings),
+      children,
+      issues,
+      comments: notes
+        .filter((note) => !note.system)
+        .map((note) => ({
+          id: note.id,
+          author: note.author?.username ?? "unknown",
+          body: note.body,
+          createdAt: note.created_at,
+        })),
+      warnings,
+    };
+  } catch (error) {
+    return epicFailure(error, host);
+  }
+}
+
+export async function searchEpicAttachments(
+  input: RpcInput<typeof searchEpicAttachmentsRpc>,
+  settings: ResolvedSettings,
+  api: Api = glabApi,
+): Promise<RpcOutput<typeof searchEpicAttachmentsRpc>> {
+  const target = parseEpicReference(input.query);
+  if (!target) return { items: [] };
+  const detail = await getEpic(
+    {
+      kind: "epic",
+      host: target.host ?? settings.host,
+      group: target.group,
+      iid: target.iid,
+    },
+    settings,
+    api,
+  );
+  if (detail.status !== "ok") throw new Error(detail.message);
+  return { items: [detail.epic.attachment] };
+}

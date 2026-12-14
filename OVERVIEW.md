@@ -47,3 +47,22 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 - A workspace has one issue tab. Picking another issue in the panel replaces it.
 - The screen and the attachment picker use one GitLab host at a time.
 - Repositories hosted on GitHub or Bitbucket are reported as not GitLab.
+
+## Epics
+
+Switch the screen or workspace panel to **Epics**. Workspace discovery includes
+the project's direct group and accessible ancestor groups, with the source group
+shown on each row. On the screen, enter a group path on the configured host.
+Search and filter by state, then read dates, labels, parent/child epics, linked
+issues and discussion. Linked issues open in the issue view.
+
+The **GitLab epic** attachment picker accepts an epic URL or `group&123`.
+Sending or attaching an epic shares its snapshot and child/linked-issue summaries
+with the agent's provider. The send dialog also includes discussion notes.
+Choose a project explicitly when starting a new agent from an epic.
+
+Requires the REST Epics API and group read permission. Unsupported or forbidden
+endpoints show an unavailable message without affecting issues. Discovery does
+not include descendant groups. Each Epic collection is capped at 1,000 entries
+with an incomplete-data warning, and descriptions at 20,000 characters. Missing
+dates, inaccessible parents and unsupported discussion endpoints are reported.

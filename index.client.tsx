@@ -2,7 +2,7 @@ import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plug
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { GitLabSettings } from "./client/settings";
 import { ISSUE_PANEL_ID, IssuePanel, MyIssues, WorkspaceIssues } from "./client/views";
-import { issueAttachments } from "./shared/gitlab";
+import { issueAttachments, epicAttachments } from "./shared/gitlab";
 
 const ICON = "CircleDot";
 
@@ -18,6 +18,7 @@ function MyIssuesItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
 
 export default function contribute(client: PluginClientContext) {
   client.addAttachmentSource(issueAttachments);
+  client.addAttachmentSource(epicAttachments);
   client.addScreen({ id: "my-issues", title: "GitLab issues", Component: MyIssues });
   client.addSidebarHeaderItem({ id: "my-issues", title: "GitLab issues", Component: MyIssuesItem });
   client.addWorkspacePanel({

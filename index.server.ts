@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  getEpicRpc, listEpicsRpc, searchEpicAttachmentsRpc,
   authStatusRpc,
   getIssueRpc,
   gitlabSettings,
@@ -18,6 +19,8 @@ import {
   type ResolvedSettings,
 } from "./server/issues";
 
+import { getEpic, listEpics, searchEpicAttachments } from "./server/epics";
+
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(gitlabSettings);
 
@@ -30,6 +33,9 @@ export default function contribute(server: PluginServerContext) {
     };
   }
 
+  server.handle(listEpicsRpc, async (input) => listEpics(input, await current()));
+  server.handle(getEpicRpc, async (input) => getEpic(input, await current()));
+  server.handle(searchEpicAttachmentsRpc, async (input) => searchEpicAttachments(input, await current()));
   server.handle(listIssuesRpc, async (input) => listIssues(input, await current()));
   server.handle(getIssueRpc, async (input) => getIssue(input, await current()));
   server.handle(matchProjectsRpc, matchProjects);

@@ -53,7 +53,7 @@ function issueAttachment(issue: Issue, comments: readonly Comment[] | null) {
     externalResource: {
       provider: "gitlab",
       providerLabel: "GitLab",
-      resourceType: "issue",
+      resourceType: issue.attachment.resourceType === "gitlab-epic" ? "epic" : "issue",
       id: issue.id,
       identifier: issue.reference,
       title: issue.title,
@@ -89,12 +89,13 @@ export function SendDialog({
   navigation,
   onClose,
 }: SendDialogProps) {
+  const isEpic = issue.attachment.resourceType === "gitlab-epic";
   const paseo = usePaseo();
   const toast = useToast();
   const matchProjects = useRpc(matchProjectsRpc);
   const [target, setTarget] = useState<Target>("new");
   const [picker, setPicker] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState(lastPrompt ?? DEFAULT_PROMPT);
+  const [prompt, setPrompt] = useState(lastPrompt ?? (issue.attachment.resourceType === "gitlab-epic" ? DEFAULT_PROMPT.replace("issue", "epic") : DEFAULT_PROMPT));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modelQuery, setModelQuery] = useState("");
@@ -317,7 +318,7 @@ export function SendDialog({
 
   return (
     <Modal
-      title="Send issue to an agent"
+      title={isEpic ? "Send epic to an agent" : "Send issue to an agent"}
       open
       onOpenChange={(open) => !open && close()}
     >
@@ -431,8 +432,9 @@ export function SendDialog({
 
         {target === "new" && noMatch && !project ? (
           <Text style={{ color: theme.colors.statusWarning, fontSize: 12 }}>
-            No local project has {issue.projectPath} as a Git remote. Choose the project the agent
-            should work in.
+            {isEpic
+              ? "An epic can span several projects. Choose the project the agent should work in."
+              : `No local project has ${issue.projectPath} as a Git remote. Choose the project the agent should work in.`}
           </Text>
         ) : null}
         {target === "new" && projects.isError ? (
@@ -445,7 +447,7 @@ export function SendDialog({
           value={prompt}
           onChangeText={setPrompt}
           multiline
-          placeholder="What should the agent do with this issue?"
+          placeholder={`What should the agent do with this ${isEpic ? "epic" : "issue"}?`}
           placeholderTextColor={muted}
           accessibilityLabel="Message"
           style={{
@@ -462,7 +464,7 @@ export function SendDialog({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Icon name="Paperclip" size={12} color={muted} />
           <Text style={{ color: muted, fontSize: 12 }} numberOfLines={1}>
-            Attached: {issue.reference}, description
+            Attached: {issue.reference}, description{isEpic ? ", child epics and linked issues" : ""}
             {commentsLoading
               ? " (loading comments…)"
               : comments?.length

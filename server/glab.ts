@@ -11,7 +11,7 @@ const FALLBACK_PATHS = [
 
 const MAX_DESCRIPTION = 20_000;
 
-export type GlabErrorKind = "auth" | "missing" | "not_found" | "other";
+export type GlabErrorKind = "auth" | "missing" | "not_found" | "forbidden" | "other";
 
 export class GlabError extends Error {
   readonly kind: GlabErrorKind;
@@ -76,6 +76,9 @@ function classifyFailure(host: string, error: unknown): GlabError {
     )
   ) {
     return new GlabError("auth", `You are not logged in to ${host}.`, host);
+  }
+  if (/403/.test(stderr)) {
+    return new GlabError("forbidden", `GitLab on ${host} denied access (403).`, host);
   }
   if (/404/.test(stderr)) {
     return new GlabError(

@@ -42,6 +42,20 @@ def issue_json(i, detailed):
       "references": {"full": f"{pid}#{i['iid']}"},
     }
 
+EPICS = [
+    {"id": 1015, "iid": 15, "title": "Checkout reliability", "state": "opened",
+     "web_url": "https://gitlab.example.com/groups/acme/-/epics/15",
+     "description": "## Goal\n\nMake checkout reliable across storefront and payments.",
+     "labels": ["roadmap"], "updated_at": ago(hours=1), "start_date": "2026-12-01",
+     "end_date": "2026-12-31", "parent_id": 1031},
+    {"id": 1031, "iid": 31, "title": "Commerce roadmap", "state": "opened",
+     "web_url": "https://gitlab.example.com/groups/acme/-/epics/31",
+     "description": "Quarterly delivery", "labels": [], "updated_at": ago(days=1)},
+    {"id": 1016, "iid": 16, "title": "Payment recovery", "state": "opened",
+     "web_url": "https://gitlab.example.com/groups/acme/commerce/-/epics/16",
+     "description": "Recover failed payments", "labels": [], "updated_at": ago(hours=2)},
+]
+
 def main(argv):
     if "--version" in argv:
         print("glab 1.50.0 (demo)"); return
@@ -58,6 +72,32 @@ def main(argv):
         if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
         detailed = q.get("with_labels_details") == "true"
         return [issue_json(i, detailed) for i in items]
+    if parts[0] == "groups":
+        group = urllib.parse.unquote(parts[1])
+        nested = group in ["10", "acme/commerce"]
+        unsupported = group in ["3", "community"]
+        if len(parts) == 2:
+            print(json.dumps({"id": 3 if unsupported else 10 if nested else 1,
+                "full_path": "community" if unsupported else "acme/commerce" if nested else "acme",
+                "parent_id": 1 if nested else None})); return
+        if unsupported:
+            print("HTTP 403", file=sys.stderr); sys.exit(1)
+        items = EPICS[2:] if nested else EPICS[:2]
+        if len(parts) == 3:
+            search = q.get("search", "").lower()
+            print(json.dumps([i for i in items if search in i["title"].lower() and q.get("state") != "closed"])); return
+        epic = next((i for i in EPICS if i["iid"] == int(parts[3]) or i["id"] == int(parts[3])), None)
+        if len(parts) == 4:
+            print(json.dumps(epic)); return
+        suffix = parts[4]
+        if suffix == "epics":
+            print(json.dumps(EPICS[2:] if epic["iid"] == 15 else [])); return
+        if suffix == "issues":
+            print(json.dumps([issue_json(i, True) for i in [ISSUES[0], ISSUES[3]]] if epic["iid"] == 15 else [])); return
+        if suffix == "notes":
+            print(json.dumps([{"id": 1, "body": "Ready for implementation.", "system": False, "created_at": ago(hours=1), "author": user("alice")}])) ; return
+    if parts[0] == "projects" and len(parts) == 2:
+        print(json.dumps({"namespace": {"id": 1, "kind": "group"}})); return
     if parts == ["issues"]:
         print(json.dumps(listing(ISSUES))); return
     if parts[0] == "projects":
