@@ -79,14 +79,19 @@ test("review #1/#6: native glab exec preserves partial GraphQL envelopes and exp
         );
         return;
       }
-      if (scenario === "auth") {
+      if (scenario === "auth" || scenario === "auth_no_code") {
         res.end(
           JSON.stringify({
             data: null,
             errors: [
               {
-                message: "not authenticated",
-                extensions: { code: "UNAUTHENTICATED" },
+                message:
+                  scenario === "auth_no_code"
+                    ? "401 Unauthorized"
+                    : "not authenticated",
+                ...(scenario === "auth_no_code"
+                  ? {}
+                  : { extensions: { code: "UNAUTHENTICATED" } }),
               },
             ],
           }),
@@ -249,6 +254,17 @@ test("review #1/#6: native glab exec preserves partial GraphQL envelopes and exp
       "GraphQL authentication envelopes remain needs_login",
       async () => {
         scenario = "auth";
+        const result = await listEpics(
+          { scope: "assigned_to_me", state: "all", search: "", refresh: true },
+          settings,
+        );
+        assert.equal(result.status, "needs_login");
+      },
+    );
+    await t.test(
+      "GraphQL authentication envelopes without extension codes remain needs_login",
+      async () => {
+        scenario = "auth_no_code";
         const result = await listEpics(
           { scope: "assigned_to_me", state: "all", search: "", refresh: true },
           settings,

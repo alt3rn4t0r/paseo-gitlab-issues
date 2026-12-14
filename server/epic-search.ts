@@ -113,8 +113,12 @@ function checkAuthentication(
   if (
     result.errors?.some(
       (error) =>
-        /UNAUTHENTICATED|INVALID_TOKEN/.test(error.extensions?.code ?? "") ||
-        /not authenticated|not logged in/i.test(error.message),
+        /UNAUTHENTICATED|INVALID_TOKEN|UNAUTHORIZED/.test(
+          error.extensions?.code ?? "",
+        ) ||
+        /not authenticated|not logged in|401\s+unauthorized|(?:invalid|expired) (?:personal )?(?:access )?token|authentication (?:is )?required/i.test(
+          error.message,
+        ),
     )
   ) {
     throw new GlabError(
