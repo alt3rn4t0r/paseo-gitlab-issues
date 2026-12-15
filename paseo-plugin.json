@@ -4,6 +4,7 @@
   "description": "Browse GitLab issues and send them to an agent",
   "media": [
     "assets/issue-details.png",
+    "assets/label-filter.png",
     "assets/issue-beside-chat.png",
     "assets/send-to-agent.png",
     "assets/login.png"

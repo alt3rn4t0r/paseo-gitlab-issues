@@ -24,6 +24,16 @@
   - Paseo Store = `OVERVIEW.md` + `media` in `paseo-plugin.json`
   - first image in `media` = the Store card
   - GitHub = `README.md` with screenshots
+- Release → Paseo registry (as of 2026-12-15)
+  - Git plugin: registry does not pick up new versions
+  - npm plugins get automatic update PRs, Git ones do not
+  - each release = new issue form in `getpaseo/plugins`
+    - template `submit-plugin.yml`, title "Update GitLab issues to X.Y.Z"
+    - source = `tree/vX.Y.Z` URL + pinned commit
+    - images = raw URLs at that commit
+    - bot opens a review PR, maintainers merge it
+  - 0.2.0 = issue #4800 · 0.1.0 = issue #4312
+  - order: bump PR → merge → tag → GitHub release → form
 - Paseo 0.19 rejects custom panel `params` (as of 2026-12-07)
   - error "Panel … does not accept these params"
   - a `params` schema exists only from 0.20

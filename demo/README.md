@@ -28,7 +28,8 @@
    - `cd /Applications/Paseo.app/Contents/Resources/app-dist`
    - `python3 -m http.server 47392 --bind 127.0.0.1`
 8. Browser at 1440×900 → Direct connection `127.0.0.1:6790`
-   - Allow plugin
+   - Allow plugin → Honza clicks it
+     - auto mode blocks the agent from confirming plugin trust
    - Settings → Appearance → Dark
 9. Before a screenshot, hide the usage widget in the sidebar
    - element whose `aria-label` starts with `Usage:`
@@ -40,14 +41,26 @@
      - add that origin to `allowedOrigins`, restart the daemon
    - `http.server` returns 404 on deep links → start at `/`
    - repos in `/tmp` may lose `.git` → `git init` + remote again
+   - Paseo app update → browser keeps the old cached app
+     - symptom: plugin icons missing, console "Lucide icons failed to load"
+     - fix: open `/?v=<anything>` to bypass the cache
+   - plugin settings file is deleted by `paseo plugin remove`
+   - agent's background `http.server` dies after 30 min
+     - start it with the max timeout (2 h)
+     - restart it once Honza is back
 11. Cleanup: `paseo daemon stop --home /tmp/paseo-demo/home`, stop the server
 
-## Screenshots (2026-12-07)
+## Screenshots
 
-- `assets/issue-details.png` — the screen, #142 selected
-- `assets/issue-beside-chat.png` — workspace `main` in `storefront`
+- `assets/issue-details.png` — 2026-12-15
+  - the screen, `bug` filter active, #142 selected
+- `assets/label-filter.png` — 2026-12-15
+  - same state, Labels menu open
+- `assets/issue-beside-chat.png` — 2026-12-07, detail panel unchanged
+  - workspace `main` in `storefront`
   - empty New Agent on the left, #142 on the right
   - workspace: `paseo workspace create --isolation local`
   - `+` → GitLab issues → #142, then the New Agent tab
-- `assets/send-to-agent.png` — "Send to agent…" dialog over #142
+- `assets/send-to-agent.png` — 2026-12-15
+  - "Send to agent…" dialog over #142
 - `assets/login.png` — from 2026-12-03, the form is unchanged

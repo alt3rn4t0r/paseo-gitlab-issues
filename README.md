@@ -13,6 +13,8 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 - **Issues next to your code.** In a workspace, the GitLab issues panel lists the issues of that repository and opens each one in a tab beside the chat.
 - **Attach an issue to any prompt.** "GitLab issue" appears in the composer's attachment menu.
 
+![Labels menu: scoped labels grouped by scope, one per scope, the bug filter active](assets/label-filter.png)
+
 ![Workspace with an agent chat on the left and GitLab issue #142 open in a tab beside it](assets/issue-beside-chat.png)
 
 ![Send to agent dialog: project, location, model, thinking level, permission mode and the first message](assets/send-to-agent.png)
