@@ -2,7 +2,7 @@
  * Pure helpers of the client: no React, React Native or Paseo client imports, so Node tests can
  * import this file directly.
  */
-import type { Comment, Issue } from "../shared/gitlab";
+import type { Comment, Issue, Label } from "../shared/gitlab";
 
 /** The fields of a Paseo provider snapshot entry this plugin reads. */
 export interface ProviderEntry {
@@ -172,4 +172,84 @@ export function relativeTime(value: string, now = Date.now()): string {
   if (days < 7) return `${days} d`;
   if (days < 35) return `${Math.round(days / 7)} w`;
   return date.toLocaleDateString();
+}
+
+/** A scoped label's scope: the part before the last "::" ("type::bug" → "type"), else null. */
+export function labelScope(name: string): string | null {
+  const index = name.lastIndexOf("::");
+  return index > 0 ? name.slice(0, index) : null;
+}
+
+/**
+ * Adds or removes a label from the filter. GitLab allows one label per scope on an issue, so
+ * picking "type::bug" replaces "type::feature" instead of filtering for both.
+ */
+export function toggleLabel(selected: readonly string[], name: string): string[] {
+  if (selected.includes(name)) return selected.filter((entry) => entry !== name);
+  const scope = labelScope(name);
+  return [...selected.filter((entry) => scope === null || labelScope(entry) !== scope), name];
+}
+
+/** Every label once, by name; a known color wins over null. */
+export function mergeLabels(...lists: readonly (readonly Label[])[]): Label[] {
+  const byName = new Map<string, Label>();
+  for (const list of lists) {
+    for (const label of list) {
+      const known = byName.get(label.name);
+      if (!known || (!known.color && label.color)) byName.set(label.name, label);
+    }
+  }
+  return [...byName.values()];
+}
+
+export interface LabelOption {
+  label: Label;
+  /** The name without its scope: "bug" for "type::bug". */
+  short: string;
+  /** Issues in the current list that carry the label. */
+  count: number;
+  selected: boolean;
+}
+
+export interface LabelGroup {
+  /** Null for labels without a scope. */
+  scope: string | null;
+  options: LabelOption[];
+}
+
+/**
+ * The label menu: scoped labels grouped by scope, then the rest. Labels on the current issues come
+ * first within a group; a query keeps labels whose name contains it.
+ */
+export function groupLabels(
+  labels: readonly Label[],
+  issues: readonly { labels: readonly Label[] }[],
+  selected: readonly string[],
+  query = "",
+): LabelGroup[] {
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    for (const label of issue.labels) counts.set(label.name, (counts.get(label.name) ?? 0) + 1);
+  }
+  const needle = query.trim().toLowerCase();
+  const groups = new Map<string | null, LabelOption[]>();
+  for (const label of labels) {
+    if (needle && !label.name.toLowerCase().includes(needle)) continue;
+    const scope = labelScope(label.name);
+    const options = groups.get(scope) ?? [];
+    options.push({
+      label,
+      short: scope === null ? label.name : label.name.slice(scope.length + 2),
+      count: counts.get(label.name) ?? 0,
+      selected: selected.includes(label.name),
+    });
+    groups.set(scope, options);
+  }
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : byName(a, b)))
+    .map(([scope, options]) => ({
+      scope,
+      options: options.sort((a, b) => b.count - a.count || byName(a.short, b.short)),
+    }));
 }

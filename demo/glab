@@ -8,6 +8,7 @@ def ago(**kw): return (NOW - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:
 LABELS = {
   "bug": "#dc4c3e", "checkout": "#428bca", "priority::high": "#e9a23b", "feature": "#2da160",
   "search": "#8e44ad", "payments": "#6c757d", "performance": "#d9534f", "ui": "#5843ad", "docs": "#7f8c8d",
+  "priority::low": "#95a5a6",
 }
 def user(u): return {"username": u, "name": u}
 ISSUES = [
@@ -24,7 +25,7 @@ ISSUES = [
        a=["jan"], au="ondra", u=ago(days=2), d="When the provider retries a `refund.succeeded` webhook, we create a second refund record. The handler is not idempotent.", notes=[]),
   dict(iid=51, p="acme/payments-api", t="Refund e-mail shows the wrong currency", l=["bug","payments"], m=None,
        a=["jan"], au="marta", u=ago(days=3), d="Orders paid in EUR get a refund e-mail in CZK.", notes=[]),
-  dict(iid=47, p="acme/storefront", t="Lazy-load product images below the fold", l=["performance","ui"], m="v4.20",
+  dict(iid=47, p="acme/storefront", t="Lazy-load product images below the fold", l=["performance","ui","priority::low"], m="v4.20",
        a=["jan"], au="jan", u=ago(days=4), d="Category pages load 60 images up front. LCP is 4.1 s on mobile.", notes=[]),
   dict(iid=44, p="acme/storefront", t="Document the release checklist", l=["docs"], m=None,
        a=["jan"], au="jan", u=ago(days=6), d="Write down the steps we run before each release.", notes=[]),
@@ -56,6 +57,8 @@ def main(argv):
         s = q.get("search", "").lower()
         if s: items = [i for i in items if s in i["t"].lower()]
         if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
+        wanted = [n for n in q.get("labels", "").split(",") if n]
+        if wanted: items = [i for i in items if all(n in i["l"] for n in wanted)]
         detailed = q.get("with_labels_details") == "true"
         return [issue_json(i, detailed) for i in items]
     if parts == ["issues"]:
@@ -63,6 +66,8 @@ def main(argv):
     if parts[0] == "projects":
         proj = urllib.parse.unquote(parts[1])
         items = [i for i in ISSUES if i["p"] == proj]
+        if parts[2:] == ["labels"]:
+            print(json.dumps([{"name": n, "color": c} for n, c in LABELS.items()])); return
         if len(parts) == 3:
             print(json.dumps(listing(items))); return
         iid = int(parts[3]); found = [i for i in items if i["iid"] == iid]

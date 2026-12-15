@@ -7,6 +7,7 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 ## What it does
 
 - **Read issues without leaving Paseo.** The GitLab issues screen lists issues assigned to you or created by you. Click one to read it beside the list: state, assignees, milestone, labels in their GitLab colors, the description and the comments.
+- **Filter by label.** The Labels menu groups scoped labels (`type::bug`) by scope and allows one per scope, as GitLab does. Clicking a label on an issue filters by it too.
 - **Send an issue to an agent.** "Send to agent…" starts a new agent or sends the issue to a chat that is already open. The agent gets the issue with its comments.
 - **Work on the right project.** The plugin matches the issue's GitLab project to your local projects by Git remote. When nothing matches, it asks instead of guessing.
 - **Issues next to your code.** In a workspace, the GitLab issues panel lists the issues of that repository and opens each one in a tab beside the chat.
@@ -56,7 +57,7 @@ Screenshots in `assets/` come from a demo daemon with made-up data, see [demo/RE
 | Path | Runtime | Purpose |
 | --- | --- | --- |
 | `index.client.tsx`, `client/` | Paseo app | Screen, workspace panels, send dialog, settings, attachment source |
-| `client/logic.ts` | Paseo app | Pure helpers (model search, relative time), importable from Node tests |
+| `client/logic.ts` | Paseo app | Pure helpers (model search, label filter, relative time), importable from Node tests |
 | `index.server.ts`, `server/` | Daemon | `glab api` calls, Git remote parsing, project matching |
 | `shared/gitlab.ts` | Both | RPC contracts, settings schema |
 | `demo/` | — | Fake `glab` and steps for listing screenshots |

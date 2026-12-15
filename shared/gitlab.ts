@@ -61,6 +61,8 @@ export const listIssuesRpc = defineRpc({
     scope: ScopeSchema,
     state: StateSchema,
     search: z.string(),
+    /** Only issues that carry every one of these labels. */
+    labels: z.array(z.string()).optional(),
   }),
   output: z.discriminatedUnion("status", [
     z.object({
@@ -69,6 +71,8 @@ export const listIssuesRpc = defineRpc({
       /** Project path when listing a workspace's project, null for "My issues". */
       project: z.string().nullable(),
       issues: z.array(IssueSchema),
+      /** The project's labels for the filter; empty for "My issues", which spans projects. */
+      labels: z.array(LabelSchema),
     }),
     /** glab has no valid login for this host. */
     z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),

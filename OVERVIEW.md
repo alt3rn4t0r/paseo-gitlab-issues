@@ -5,6 +5,7 @@ Read your GitLab issues inside Paseo and hand them to an agent in two clicks. Wo
 ## How it works
 
 1. Open **GitLab issues** in the sidebar. You see the issues assigned to you or created by you.
+   - Narrow the list with **Labels**, or click a label on an issue. Scoped labels such as `priority::high` are grouped, one per scope.
 2. Click an issue. It opens beside the list with its labels, milestone, description and comments.
 3. Click **Send to agent…** and choose where the issue goes:
    - **New agent** starts a fresh agent. Pick the project, where it works (this workspace, a new worktree or the project folder), the model, the thinking level and the permission mode.

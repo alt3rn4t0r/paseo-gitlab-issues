@@ -12,6 +12,11 @@ import type {
 import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab";
 import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote";
 
+interface GitLabLabel {
+  name: string;
+  color?: string | null;
+}
+
 export interface ResolvedSettings {
   host: string;
   glabPath: string;
@@ -111,17 +116,28 @@ async function fetchIssues(
     sort: "desc",
     per_page: PAGE_SIZE,
     with_labels_details: "true",
+    labels: input.labels?.length ? input.labels.join(",") : undefined,
   };
 
   if (input.directory) {
     const remote = await readRemote(input.directory);
-    const endpoint = `projects/${encodeProject(remote.path)}/issues?${query({ ...common, scope: input.scope })}`;
-    const raw = await glabApi<GitLabIssue[]>(remote.host, endpoint, settings.glabPath);
+    const project = `projects/${encodeProject(remote.path)}`;
+    const endpoint = `${project}/issues?${query({ ...common, scope: input.scope })}`;
+    const [raw, labels] = await Promise.all([
+      glabApi<GitLabIssue[]>(remote.host, endpoint, settings.glabPath),
+      // The filter still works from the issues' own labels when this fails.
+      glabApi<GitLabLabel[]>(
+        remote.host,
+        `${project}/labels?${query({ per_page: 100, include_ancestor_groups: "true" })}`,
+        settings.glabPath,
+      ).catch(() => []),
+    ]);
     return {
       status: "ok",
       host: remote.host,
       project: remote.path,
       issues: raw.map((issue) => toIssue(remote.host, issue)),
+      labels: labels.map((label) => ({ name: label.name, color: label.color ?? null })),
     };
   }
 
@@ -134,6 +150,7 @@ async function fetchIssues(
     host: settings.host,
     project: null,
     issues: raw.map((issue) => toIssue(settings.host, issue)),
+    labels: [],
   };
 }
 
