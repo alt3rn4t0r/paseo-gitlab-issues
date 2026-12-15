@@ -129,6 +129,6 @@ test("getIssueRpc / listIssuesRpc output schemas accept built results", () => {
   getIssueRpc.output.parse({ status: "ok", issue, comments });
   getIssueRpc.output.parse({ status: "needs_login", host: HOST, message: "m" });
   getIssueRpc.output.parse({ status: "glab_missing", message: "m" });
-  listIssuesRpc.output.parse({ status: "ok", host: HOST, project: null, issues: [issue] });
+  listIssuesRpc.output.parse({ status: "ok", host: HOST, project: null, issues: [issue], labels: [] });
   assert.throws(() => getIssueRpc.output.parse({ status: "ok", issue: { ...issue, iid: "1" }, comments }));
 });

@@ -49,6 +49,16 @@
 - **Listing screenshots** — maintainer, 2026-12-07
   - demo data only, nothing from real projects
   - description: how it works, kept simple
+- **Label filter and list controls** — maintainer, 2026-12-15
+  - Approved from an HTML mockup before coding
+  - `Labels ▾` menu with search, grouped by scope
+  - one label per scope (GitLab scoped labels)
+  - click a label in a row → filter by it
+  - active filters: chips with ×, "Clear"
+  - `Open | Closed | All` = one joined switch
+  - scope = dropdown; project "All" → "All issues"
+  - Refresh = icon with spinner
+  - "My issues": labels collected from loaded issues
 - **ADE research** (Conductor, VS Code GitLab Workflow, Superset), 2026-12-07
   - Common: list in the sidebar, "start work from issue"
   - A detail panel beside the chat exists nowhere else

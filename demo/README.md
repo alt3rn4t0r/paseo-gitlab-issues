@@ -33,7 +33,14 @@
 9. Before a screenshot, hide the usage widget in the sidebar
    - element whose `aria-label` starts with `Usage:`
    - it shows the real account limits
-10. Cleanup: `paseo daemon stop --home /tmp/paseo-demo/home`, stop the server
+10. Pitfalls (2026-12-15)
+   - daemon rewrites `config.json` → edit it as JSON, not with `sed`
+   - browser remembers an old daemon → stuck on "Connecting"
+     - fix: serve the app on a new port
+     - add that origin to `allowedOrigins`, restart the daemon
+   - `http.server` returns 404 on deep links → start at `/`
+   - repos in `/tmp` may lose `.git` → `git init` + remote again
+11. Cleanup: `paseo daemon stop --home /tmp/paseo-demo/home`, stop the server
 
 ## Screenshots (2026-12-07)
 

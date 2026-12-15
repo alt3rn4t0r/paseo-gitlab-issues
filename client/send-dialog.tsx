@@ -25,7 +25,7 @@ import {
   type Configuration,
   type ProviderEntry,
 } from "./logic";
-import { Chip, errorMessage, Segmented, type Theme } from "./ui-kit";
+import { Chip, DropdownButton, errorMessage, Segmented, type Theme } from "./ui-kit";
 
 type Target = "existing" | "new";
 type Isolation = "this" | "local" | "worktree";
@@ -695,46 +695,7 @@ function Field({
         alignSelf: open ? "stretch" : "auto",
       }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => onToggle(id)}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          alignSelf: "flex-start",
-          maxWidth: "100%",
-          gap: 6,
-          paddingHorizontal: 10,
-          paddingVertical: 6,
-          borderRadius: 6,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          backgroundColor: pressed
-            ? theme.colors.surface1
-            : theme.colors.surface2,
-        })}
-      >
-        {typeof label === "string" ? (
-          <Text
-            style={{
-              color: theme.colors.foreground,
-              fontSize: 12,
-              flexShrink: 1,
-            }}
-            numberOfLines={1}
-          >
-            {label}
-          </Text>
-        ) : (
-          label
-        )}
-        <Icon
-          name={open ? "ChevronUp" : "ChevronDown"}
-          size={12}
-          color={theme.colors.foregroundMuted}
-        />
-      </Pressable>
+      <DropdownButton theme={theme} label={label} open={open} onPress={() => onToggle(id)} />
       {open && header ? header : null}
       {open ? (
         <ScrollView

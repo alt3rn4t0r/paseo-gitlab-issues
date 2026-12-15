@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  groupLabels,
   issueContext,
+  labelScope,
+  mergeLabels,
+  toggleLabel,
   matchesQuery,
   readProviders,
   relativeAgo,
@@ -139,4 +143,40 @@ test("issueContext appends comments after the issue snapshot", () => {
   ]);
   assert.match(text, /^GitLab issue ai\/agents#2: Title\n\nComments:\n/);
   assert.match(text, /@petr \(2026-12-06T10:00:00Z\):\nReproduced\./);
+});
+
+test("labelScope splits at the last ::", () => {
+  assert.equal(labelScope("type::bug"), "type");
+  assert.equal(labelScope("a::b::c"), "a::b");
+  assert.equal(labelScope("needs-design"), null);
+  assert.equal(labelScope("::odd"), null);
+});
+
+test("toggleLabel keeps one label per scope", () => {
+  assert.deepEqual(toggleLabel([], "type::bug"), ["type::bug"]);
+  assert.deepEqual(toggleLabel(["type::bug", "area::x"], "type::feature"), ["area::x", "type::feature"]);
+  assert.deepEqual(toggleLabel(["type::bug"], "type::bug"), []);
+  assert.deepEqual(toggleLabel(["a", "b"], "c"), ["a", "b", "c"]);
+});
+
+test("mergeLabels prefers a known color", () => {
+  const merged = mergeLabels([{ name: "a", color: null }], [{ name: "a", color: "#fff000" }, { name: "b", color: null }]);
+  assert.deepEqual(merged, [{ name: "a", color: "#fff000" }, { name: "b", color: null }]);
+});
+
+test("groupLabels groups by scope, counts and filters", () => {
+  const labels = [
+    { name: "type::bug", color: null },
+    { name: "type::feature", color: null },
+    { name: "area::checkout", color: null },
+    { name: "needs-design", color: null },
+  ];
+  const issues = [{ labels: [labels[1]] }, { labels: [labels[1], labels[2]] }];
+  const groups = groupLabels(labels, issues, ["type::bug"]);
+  assert.deepEqual(groups.map((group) => group.scope), ["area", "type", null]);
+  assert.deepEqual(
+    groups[1].options.map((option) => [option.short, option.count, option.selected]),
+    [["feature", 2, false], ["bug", 0, true]],
+  );
+  assert.deepEqual(groupLabels(labels, issues, [], "BUG").map((group) => group.scope), ["type"]);
 });
