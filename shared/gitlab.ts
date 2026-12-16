@@ -7,6 +7,23 @@ import {
 } from "@getpaseo/plugin";
 import { z } from "zod";
 
+export const ViewSchema = z.enum(["list", "board"]);
+export type View = z.infer<typeof ViewSchema>;
+
+/**
+ * What a board groups by. "scope:<name>" = a scoped label ("scope:workflow" → workflow::*), else
+ * one of the issue fields. "none" only applies to swimlanes.
+ */
+export const DimensionIdSchema = z.string().regex(/^(scope:.+|state|assignee|milestone|project|none)$/);
+export type DimensionId = z.infer<typeof DimensionIdSchema>;
+
+export const BoardPrefsSchema = z.object({
+  view: ViewSchema.default("list"),
+  columns: DimensionIdSchema.nullable().default(null),
+  lanes: DimensionIdSchema.default("none"),
+});
+export type BoardPrefs = z.infer<typeof BoardPrefsSchema>;
+
 export const gitlabSettings = defineSettings({
   id: "gitlab",
   scope: "host",
@@ -16,6 +33,8 @@ export const gitlabSettings = defineSettings({
     host: z.string().default("gitlab.com"),
     /** Absolute path to glab when the daemon cannot find it on PATH. Empty = auto-detect. */
     glabPath: z.string().default(""),
+    /** Board choices per list ("my" or "host/project"): view, column grouping and swimlanes. */
+    board: z.record(z.string(), BoardPrefsSchema).default({}),
   }),
 });
 
@@ -29,6 +48,8 @@ export const LabelSchema = z.object({
   name: z.string(),
   /** Background color from GitLab, e.g. "#d9534f"; null when the API returned names only. */
   color: z.string().nullable(),
+  /** GitLab label priority, lower first; orders board columns. Missing when unknown. */
+  priority: z.number().nullable().optional(),
 });
 export type Label = z.infer<typeof LabelSchema>;
 
@@ -46,6 +67,8 @@ export const IssueSchema = z.object({
   author: z.string().nullable(),
   assignees: z.array(z.string()),
   updatedAt: z.string(),
+  /** Number of user comments. */
+  comments: z.number().default(0),
   webUrl: z.string(),
   description: z.string(),
   /** Snapshot sent to the agent when the issue is attached to a chat. */
@@ -63,6 +86,8 @@ export const listIssuesRpc = defineRpc({
     search: z.string(),
     /** Only issues that carry every one of these labels. */
     labels: z.array(z.string()).optional(),
+    /** Page size; the board asks for more than the list. GitLab caps it at 100. */
+    perPage: z.number().int().min(1).max(100).optional(),
   }),
   output: z.discriminatedUnion("status", [
     z.object({
@@ -105,6 +130,32 @@ export const getIssueRpc = defineRpc({
   output: z.discriminatedUnion("status", [
     z.object({ status: z.literal("ok"), issue: IssueSchema, comments: z.array(CommentSchema) }),
     z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),
+    z.object({ status: z.literal("glab_missing"), message: z.string() }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
+});
+
+/**
+ * One change to an issue. Labels are names; assignee is a username (null = unassign), milestone a
+ * title (null = remove). Omitted fields stay as they are.
+ */
+export const IssuePatchSchema = z.object({
+  addLabels: z.array(z.string()).optional(),
+  removeLabels: z.array(z.string()).optional(),
+  state: z.enum(["opened", "closed"]).optional(),
+  assignee: z.string().nullable().optional(),
+  milestone: z.string().nullable().optional(),
+});
+export type IssuePatch = z.infer<typeof IssuePatchSchema>;
+
+export const updateIssueRpc = defineRpc({
+  name: "gitlab.issues.update",
+  input: z.object({ target: IssueTargetSchema, patch: IssuePatchSchema }),
+  output: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ok"), issue: IssueSchema }),
+    z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),
+    /** The token can read but not write, or the user lacks the role to edit the issue. */
+    z.object({ status: z.literal("forbidden"), host: z.string(), message: z.string() }),
     z.object({ status: z.literal("glab_missing"), message: z.string() }),
     z.object({ status: z.literal("error"), message: z.string() }),
   ]),

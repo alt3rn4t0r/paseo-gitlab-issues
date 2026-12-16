@@ -7,6 +7,7 @@ import {
   loginRpc,
   matchProjectsRpc,
   searchAttachmentsRpc,
+  updateIssueRpc,
 } from "./shared/gitlab";
 import { authStatus, login } from "./server/auth";
 import { normalizeHost } from "./server/remote";
@@ -15,6 +16,7 @@ import {
   listIssues,
   matchProjects,
   searchAttachments,
+  updateIssue,
   type ResolvedSettings,
 } from "./server/issues";
 
@@ -32,6 +34,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(listIssuesRpc, async (input) => listIssues(input, await current()));
   server.handle(getIssueRpc, async (input) => getIssue(input, await current()));
+  server.handle(updateIssueRpc, async (input) => updateIssue(input, await current()));
   server.handle(matchProjectsRpc, matchProjects);
   server.handle(loginRpc, async (input) => login(input, (await current()).glabPath));
   server.handle(authStatusRpc, async (input) => authStatus(input, (await current()).glabPath));

@@ -19,7 +19,7 @@ interface LoginFormProps {
 }
 
 function tokenUrl(host: string): string {
-  const params = "name=Paseo%20GitLab%20issues&scopes=read_api";
+  const params = "name=Paseo%20GitLab%20issues&scopes=api";
   return `https://${host}/-/user_settings/personal_access_tokens?${params}`;
 }
 
@@ -98,7 +98,7 @@ export function LoginForm({
         accessibilityLabel={`Create a token on ${cleanHost}`}
         onPress={() => void openExternalUrl(tokenUrl(cleanHost))}
       >
-        <Text style={styles.link}>Create a token on {cleanHost} (scope read_api)</Text>
+        <Text style={styles.link}>Create a token on {cleanHost} (scope api)</Text>
       </Pressable>
 
       {failure ? <Text style={styles.error}>{failure}</Text> : null}

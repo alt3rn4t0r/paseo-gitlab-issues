@@ -24,7 +24,7 @@ async function verifyToken(host: string, token: string): Promise<string> {
   if (response.status === 401 || response.status === 403) {
     throw new GlabError(
       "auth",
-      `${host} rejected the token. Check that it is valid and has the read_api scope.`,
+      `${host} rejected the token. Check that it is valid and has the api scope (read_api is enough for reading only).`,
       host,
     );
   }

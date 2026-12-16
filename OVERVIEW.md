@@ -1,6 +1,6 @@
 # GitLab issues
 
-Read your GitLab issues inside Paseo and hand them to an agent in two clicks. Works with gitlab.com and self-managed GitLab instances.
+Read your GitLab issues inside Paseo, move them across a board and hand them to an agent in two clicks. Works with gitlab.com and self-managed GitLab instances.
 
 ## How it works
 
@@ -14,6 +14,20 @@ Read your GitLab issues inside Paseo and hand them to an agent in two clicks. Wo
 
 The plugin picks the project for you when a local project has the issue's GitLab project as its Git remote. Otherwise it asks you to choose, so an issue never lands in the wrong repository.
 
+## Board
+
+Switch any issue list from **List** to **Board**. Each column is one value, and dragging a card changes that value in GitLab.
+
+- **Columns** follow a scoped label such as `workflow::` by default. You can also group by state, assignee, milestone or another label scope.
+  - The first column holds open issues without a label of that scope. Dropping a card there removes the label.
+  - The last column holds closed issues. Dropping a card there closes the issue; dragging it out reopens it.
+- **Lanes** add rows by assignee, milestone or another scope. Dropping into another lane changes that value too.
+- **Undo** appears for a few seconds after each move.
+- **Move…** on a card does the same without dragging, for touch screens and the keyboard.
+- Cards show the priority from a `priority::` or `severity::` label, the milestone, the comment count and the assignees.
+- A card shows the agent that **Send to agent…** started for the issue. Click it to open the chat.
+- The board remembers its view, columns and lanes per project.
+
 ## Other places it shows up
 
 - **Workspace panel.** Lists the issues of the workspace's GitLab project. Open it from the Explorer or with "GitLab: project issues" in the Command Center. Clicking an issue opens it in a tab beside the chat.
@@ -24,7 +38,8 @@ The plugin picks the project for you when a local project has the issue's GitLab
 
 1. Install the GitLab CLI (`glab`) on the machine that runs the Paseo daemon.
 2. Open the GitLab issues screen. If you are not logged in yet, it shows a login form.
-3. Paste a personal access token with the `read_api` scope. The form links to the token page of your GitLab host.
+3. Paste a personal access token with the `api` scope. The form links to the token page of your GitLab host.
+   - A `read_api` token is enough for reading. Board moves and **Close issue** then fail with a message.
 
 The plugin checks the token with GitLab and saves it with `glab auth login`, which uses the system keychain when one is available. The plugin itself stores no tokens. If `glab` is already logged in, skip steps 2 and 3. Paseo's built-in GitLab features use the same login.
 
@@ -38,12 +53,15 @@ Requires Paseo 0.19.0 or later. Tested on macOS.
 ## Data access
 
 - The daemon runs `glab api` with your GitLab login. It runs `git` in workspace and project folders to read their remotes.
+- Writes happen only when you move a card, use **Move…**, **Undo**, or **Close issue** / **Reopen**. They change labels, state, the assignee or the milestone of that one issue.
 - Issue data stays in the app until you send or attach an issue. Then it goes to the agent's provider.
 - What is sent: title, URL, state, labels, milestone, author, assignees and description, up to 20,000 characters. Issues sent through **Send to agent…** also include their comments.
 
 ## Limits
 
-- Lists show the 50 most recently updated issues that match the filters.
+- Lists and boards show the 100 most recently updated issues that match the filters.
+- A board lane by assignee uses the first assignee. Dropping a card into a lane makes that person the only assignee.
+- Issues cannot change project from the board.
 - The issue view shows the first 100 comments.
 - A workspace has one issue tab. Picking another issue in the panel replaces it.
 - The screen and the attachment picker use one GitLab host at a time.

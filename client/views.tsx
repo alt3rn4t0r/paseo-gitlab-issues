@@ -7,7 +7,7 @@ import {
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { IssueTargetSchema, type Issue, type IssueTarget } from "../shared/gitlab";
+import { IssueTargetSchema, type Issue, type IssueTarget, type View as ViewMode } from "../shared/gitlab";
 import { IssueDetail } from "./issue-detail";
 import { IssueList } from "./issue-list";
 import { errorMessage } from "./ui-kit";
@@ -16,6 +16,8 @@ export const ISSUE_PANEL_ID = "issue";
 
 /** Wide enough to show the list and the detail side by side. */
 const SPLIT_MIN_WIDTH = 860;
+/** Width of the detail beside the board. */
+const BOARD_DETAIL_WIDTH = 460;
 
 function targetOf(issue: Issue): IssueTarget {
   return { host: issue.host, project: issue.projectPath, iid: issue.iid };
@@ -104,6 +106,8 @@ export function IssuePanel(props: PluginWorkspacePanelProps) {
 export function MyIssues(props: PluginScreenProps) {
   const [selected, setSelected] = useState<Issue | null>(null);
   const [width, setWidth] = useState(0);
+  const [view, setView] = useState<ViewMode>("list");
+  const board = view === "board";
   const split = !props.layout.compact && width >= SPLIT_MIN_WIDTH;
   const { colors } = props.theme;
 
@@ -118,6 +122,7 @@ export function MyIssues(props: PluginScreenProps) {
       workspaceId={null}
       navigation={props.navigation}
       onBack={split ? undefined : () => setSelected(null)}
+      onClose={split && board ? () => setSelected(null) : undefined}
     />
   ) : null;
 
@@ -133,14 +138,33 @@ export function MyIssues(props: PluginScreenProps) {
         style={
           !showList
             ? { display: "none" }
-            : split
+            : split && !board
               ? { width: Math.min(460, width * 0.4), borderRightWidth: 1, borderRightColor: colors.border }
-              : { flex: 1 }
+              : { flex: 1, minWidth: 0 }
         }
       >
-        <IssueList {...props} onOpen={setSelected} selectedId={selected?.id ?? null} />
+        <IssueList
+          {...props}
+          onOpen={setSelected}
+          selectedId={selected?.id ?? null}
+          onViewChange={setView}
+        />
       </View>
-      <View style={split || selected ? { flex: 1 } : { display: "none" }}>
+      <View
+        style={
+          split && board
+            ? selected
+              ? {
+                  width: Math.min(BOARD_DETAIL_WIDTH, width * 0.45),
+                  borderLeftWidth: 1,
+                  borderLeftColor: colors.border,
+                }
+              : { display: "none" }
+            : split || selected
+              ? { flex: 1 }
+              : { display: "none" }
+        }
+      >
         {detail ?? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
             <Text style={{ color: colors.foregroundMuted }}>Select an issue to see its details.</Text>

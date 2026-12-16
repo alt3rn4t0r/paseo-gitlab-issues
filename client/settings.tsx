@@ -102,6 +102,7 @@ export function GitLabSettings({ theme }: PluginHostProps) {
             onPress={() =>
               void settings.save(
                 {
+                  ...settings.values,
                   host: host.current?.getText().trim() || "gitlab.com",
                   glabPath: glabPath.current?.getText().trim() ?? "",
                 },

@@ -2,21 +2,39 @@ import {
   openExternalUrl,
   useRpc,
   useSettings,
+  type PluginHostNavigationActions,
   type PluginHostProps,
 } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   gitlabSettings,
   listIssuesRpc,
+  updateIssueRpc,
+  type BoardPrefs,
+  type DimensionId,
   type Issue,
+  type IssuePatch,
   type IssueState,
   type Label,
   type Scope,
+  type View as ViewMode,
 } from "../shared/gitlab";
-import { groupLabels, mergeLabels, toggleLabel } from "./logic";
+import { Board, type BoardMove } from "./board";
+import { issueQueryKey } from "./issue-detail";
+import {
+  applyPatch,
+  boardDimensions,
+  dimensionTitle,
+  groupLabels,
+  invertPatch,
+  keepLabelColors,
+  mergeLabels,
+  pickColumns,
+  toggleLabel,
+} from "./logic";
 import { LoginForm } from "./login-form";
 import {
   Chip,
@@ -31,7 +49,16 @@ import {
 } from "./ui-kit";
 
 /** Page size of the list RPC; a full page means there may be more. */
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 100;
+/** How long the undo bar stays after a move. */
+const UNDO_MS = 6_000;
+
+const VIEWS: { value: ViewMode; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "board", label: "Board" },
+];
+
+const DEFAULT_PREFS: BoardPrefs = { view: "list", columns: null, lanes: "none" };
 
 const GLAB_INSTALL_URL = "https://gitlab.com/gitlab-org/cli#installation";
 
@@ -42,6 +69,18 @@ interface IssueListProps extends PluginHostProps {
   onOpen: (issue: Issue) => void;
   /** The issue shown in the detail view, highlighted in the list. */
   selectedId?: string | null;
+  navigation?: PluginHostNavigationActions;
+  /** Tells the parent when the user switches between list and board, to lay out the detail. */
+  onViewChange?: (view: ViewMode) => void;
+}
+
+type Menu = "scope" | "labels" | "columns" | "lanes";
+
+interface Undo {
+  text: string;
+  /** The issue after the move, and the change that puts it back. */
+  issue: Issue;
+  patch: IssuePatch;
 }
 
 const SCOPES: { value: Scope; label: string }[] = [
@@ -66,18 +105,33 @@ function useDebounced<T>(value: T, delayMs: number): T {
   return debounced;
 }
 
-export function IssueList({ theme, layout, directory, onOpen, selectedId }: IssueListProps) {
+export function IssueList({
+  theme,
+  layout,
+  host,
+  directory,
+  onOpen,
+  selectedId,
+  navigation,
+  onViewChange,
+}: IssueListProps) {
   const listIssues = useRpc(listIssuesRpc);
+  const updateIssue = useRpc(updateIssueRpc);
+  const toast = useToast();
   const [scope, setScope] = useState<Scope>(directory ? "all" : "assigned_to_me");
   const [state, setState] = useState<IssueState>("opened");
   const [searchText, setSearchText] = useState("");
   const search = useDebounced(searchText, 350);
   const [labels, setLabels] = useState<string[]>([]);
-  const [menu, setMenu] = useState<"scope" | "labels" | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
 
+  const queryKey = useMemo(
+    () => ["gitlab-issues", directory ?? null, scope, state, search, labels] as const,
+    [directory, scope, state, search, labels],
+  );
   const issues = useQuery({
-    queryKey: ["gitlab-issues", directory ?? null, scope, state, search, labels],
-    queryFn: () => listIssues({ directory, scope, state, search, labels }),
+    queryKey,
+    queryFn: () => listIssues({ directory, scope, state, search, labels, perPage: PAGE_SIZE }),
     staleTime: 30_000,
     // Keep the current list on screen while a new filter or search loads.
     placeholderData: keepPreviousData,
@@ -107,9 +161,112 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
     [seenLabels],
   );
 
+  // ---- board choices, saved per project ("my" for My issues) ---------------------------------
+  const prefsKey = directory ? (data?.project ? `${data.host}/${data.project}` : null) : "my";
+  const saved =
+    settings.status === "ready" && prefsKey ? settings.values.board[prefsKey] : undefined;
+  const [localPrefs, setLocalPrefs] = useState<{ key: string | null; prefs: BoardPrefs } | null>(
+    null,
+  );
+  const prefs =
+    localPrefs && localPrefs.key === prefsKey ? localPrefs.prefs : (saved ?? DEFAULT_PREFS);
+  const view = prefs.view;
+  const setPrefs = (change: Partial<BoardPrefs>) => {
+    const next = { ...prefs, ...change };
+    setLocalPrefs({ key: prefsKey, prefs: next });
+    if (settings.status === "ready" && prefsKey) {
+      void settings
+        .save(
+          { ...settings.values, board: { ...settings.values.board, [prefsKey]: next } },
+          settings.revision,
+        )
+        .catch(() => {});
+    }
+  };
+  useEffect(() => {
+    onViewChange?.(view);
+  }, [view, onViewChange]);
+
+  const allLabels = useMemo(
+    () => mergeLabels(data?.labels ?? [], seenLabels),
+    [data?.labels, seenLabels],
+  );
+  const dimensions = useMemo(
+    () => boardDimensions(data?.issues ?? [], allLabels, !directory),
+    [data?.issues, allLabels, directory],
+  );
+  const columnsBy: DimensionId = pickColumns(dimensions, prefs.columns);
+  const lanesBy: DimensionId =
+    prefs.lanes !== columnsBy && (prefs.lanes === "none" || dimensions.some((d) => d.id === prefs.lanes))
+      ? prefs.lanes
+      : "none";
+
+  // ---- moving issues: optimistic, with undo ---------------------------------------------------
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+  }, []);
+
+  const replaceIssue = useCallback(
+    (next: Issue) =>
+      queryClient.setQueryData(queryKey, (current: typeof issues.data) =>
+        current?.status === "ok"
+          ? { ...current, issues: current.issues.map((entry) => (entry.id === next.id ? next : entry)) }
+          : current,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queryClient, queryKey],
+  );
+
+  const write = useCallback(
+    async (issue: Issue, patch: IssuePatch): Promise<Issue | null> => {
+      const colors = new Map(allLabels.map((label) => [label.name, label.color]));
+      replaceIssue(applyPatch(issue, patch, colors));
+      try {
+        const result = await updateIssue({
+          target: { host: issue.host, project: issue.projectPath, iid: issue.iid },
+          patch,
+        });
+        if (result.status !== "ok") throw new Error(result.message);
+        const saved = keepLabelColors(result.issue, colors);
+        replaceIssue(saved);
+        void queryClient.invalidateQueries({
+          queryKey: issueQueryKey({ host: issue.host, project: issue.projectPath, iid: issue.iid }),
+        });
+        // Other filters may now include or drop the issue; refetch them when shown.
+        void queryClient.invalidateQueries({ queryKey: ["gitlab-issues"], refetchType: "none" });
+        return saved;
+      } catch (error) {
+        replaceIssue(issue);
+        toast.error(`#${issue.iid} was not changed: ${errorMessage(error)}`);
+        return null;
+      }
+    },
+    [allLabels, replaceIssue, updateIssue, queryClient, toast],
+  );
+
+  const move = useCallback(
+    async ({ issue, patch, destination }: BoardMove) => {
+      const saved = await write(issue, patch);
+      if (!saved) return;
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+      setUndo({ text: `Moved #${issue.iid} to ${destination}`, issue: saved, patch: invertPatch(issue, patch) });
+      undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
+    },
+    [write],
+  );
+
+  const undoMove = () => {
+    if (!undo) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo(null);
+    void write(undo.issue, undo.patch);
+  };
+
   const styles = useMemo(() => createStyles(theme, layout.compact), [theme, layout.compact]);
   const scopes = directory ? SCOPES : SCOPES.filter((option) => option.value !== "all");
-  const toggleMenu = (name: "scope" | "labels") => setMenu((open) => (open === name ? null : name));
+  const toggleMenu = (name: Menu) => setMenu((open) => (open === name ? null : name));
   const pickLabel = (name: string) => setLabels((selected) => toggleLabel(selected, name));
 
   // Filters mean nothing until the user can list issues.
@@ -154,6 +311,15 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
             />
           </View>
           <View style={styles.filterRow}>
+            <Segmented
+              theme={theme}
+              options={VIEWS}
+              value={view}
+              onChange={(next) => {
+                setMenu(null);
+                setPrefs({ view: next });
+              }}
+            />
             <Segmented theme={theme} options={STATES} value={state} onChange={setState} />
             <DropdownButton
               theme={theme}
@@ -168,7 +334,55 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
               open={menu === "labels"}
               onPress={() => toggleMenu("labels")}
             />
+            {view === "board" ? (
+              <>
+                <DropdownButton
+                  theme={theme}
+                  label={`Columns: ${dimensionTitle(columnsBy)}`}
+                  open={menu === "columns"}
+                  onPress={() => toggleMenu("columns")}
+                />
+                <DropdownButton
+                  theme={theme}
+                  label={`Lanes: ${dimensionTitle(lanesBy)}`}
+                  open={menu === "lanes"}
+                  onPress={() => toggleMenu("lanes")}
+                />
+              </>
+            ) : null}
           </View>
+          {menu === "columns" || menu === "lanes" ? (
+            <View style={styles.menu}>
+              <Text style={styles.menuTitle}>
+                {menu === "columns" ? "Group columns by" : "Swimlanes"}
+              </Text>
+              {(menu === "lanes"
+                ? [{ id: "none", title: "None", writable: true, values: 0 }, ...dimensions]
+                : dimensions
+              )
+                .filter((option) => (menu === "lanes" ? option.id !== columnsBy && option.id !== "state" : true))
+                .map((option) => (
+                  <MenuRow
+                    key={option.id}
+                    theme={theme}
+                    title={option.writable ? option.title : `${option.title} (read-only)`}
+                    count={option.values || undefined}
+                    mark={
+                      option.id === (menu === "columns" ? columnsBy : lanesBy) ? "radio-on" : "radio-off"
+                    }
+                    onPress={() => {
+                      setPrefs(menu === "columns" ? { columns: option.id } : { lanes: option.id });
+                      setMenu(null);
+                    }}
+                  />
+                ))}
+              <Text style={styles.menuHint}>
+                {menu === "columns"
+                  ? "Scoped labels come from this project and the loaded issues. Dragging a card changes the value in GitLab."
+                  : "Dropping into another lane changes that value too."}
+              </Text>
+            </View>
+          ) : null}
           {menu === "scope" ? (
             <View style={styles.menu}>
               {scopes.map((option) => (
@@ -268,6 +482,32 @@ export function IssueList({ theme, layout, directory, onOpen, selectedId }: Issu
                 setSearchText("");
               }}
             />
+          ) : null}
+        </View>
+      ) : view === "board" ? (
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <Board
+            theme={theme}
+            compact={layout.compact}
+            issues={issues.data.issues}
+            labels={allLabels}
+            columns={columnsBy}
+            lanes={lanesBy}
+            multiProject={!directory}
+            selectedId={selectedId ?? null}
+            hostId={host.id}
+            navigation={navigation}
+            onOpen={onOpen}
+            onMove={(entry) => void move(entry)}
+            onLabel={pickLabel}
+          />
+          {undo ? (
+            <View style={styles.undoBar}>
+              <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{undo.text}</Text>
+              <Pressable accessibilityRole="button" onPress={undoMove}>
+                <Text style={[styles.link, { fontWeight: "600" }]}>Undo</Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
       ) : (
@@ -418,6 +658,40 @@ function createStyles(theme: Theme, compact: boolean) {
       overflow: "hidden" as const,
     },
     link: { color: theme.colors.accent, fontSize: 12 },
+    menuTitle: {
+      color: theme.colors.foregroundMuted,
+      fontSize: 11,
+      paddingHorizontal: 10,
+      paddingTop: 8,
+      paddingBottom: 2,
+    },
+    menuHint: {
+      color: theme.colors.foregroundMuted,
+      fontSize: 11,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.border,
+      marginTop: 4,
+    },
+    undoBar: {
+      position: "absolute" as const,
+      bottom: 16,
+      alignSelf: "center" as const,
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      gap: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.surface2,
+      shadowColor: "#000",
+      shadowOpacity: 0.35,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 },
+    },
     list: { paddingBottom: pad },
     loginWrap: { padding: pad },
     muted: { color: theme.colors.foregroundMuted, fontSize: 12 },
