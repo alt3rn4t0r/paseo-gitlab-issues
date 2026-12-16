@@ -34,7 +34,9 @@
     - CLI works: `gh issue create --label submission --body-file`
     - body = copy of the previous update issue
     - bot opens a review PR within ~5 min, maintainers merge it
-  - 0.3.0 = issue #5903, PR #5904 · 0.2.0 = #4800 · 0.1.0 = #4312
+  - 0.3.0 = issue #5903, PR #5904 (merged 2026-12-16)
+  - 0.2.0 = #4800 · 0.1.0 = #4312
+  - approval took ~4 h (0.3.0), ~1 h (0.2.0)
   - order: bump PR → merge → annotated tag `vX.Y.Z` → form
   - no GitHub releases, tags only
 - Paseo 0.19 rejects custom panel `params` (as of 2026-12-07)
