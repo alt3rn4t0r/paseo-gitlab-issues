@@ -1,8 +1,13 @@
 {
   "id": "gitlab-issues",
   "name": "GitLab issues",
-  "description": "Browse GitLab issues and send them to an agent",
+  "description": "Browse GitLab issues, move them on a board and send them to an agent",
   "media": [
+    "assets/promo/1-cover.png",
+    "assets/promo/2-drag.png",
+    "assets/promo/3-undo.png",
+    "assets/promo/4-lanes.png",
+    "assets/promo/5-phone.png",
     "assets/issue-details.png",
     "assets/label-filter.png",
     "assets/issue-beside-chat.png",

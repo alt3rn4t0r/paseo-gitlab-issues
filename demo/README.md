@@ -5,7 +5,11 @@
 - Real issues do not belong in the listing
 - `demo/glab` = a fake `glab`
   - supports `--version` and `api --hostname H ENDPOINT`
+  - writes: `--method PUT --raw-field k=v` on an issue
   - fixtures live in the script
+  - writes go to `/tmp/paseo-demo/glab-state.json`
+    - delete it to reset the data
+  - file `/tmp/paseo-demo/read-only` → writes fail like a `read_api` token
 - Not part of the npm package (`files` in `package.json`)
 
 ## Steps
@@ -64,3 +68,13 @@
 - `assets/send-to-agent.png` — 2026-12-15
   - "Send to agent…" dialog over #142
 - `assets/login.png` — from 2026-12-03, the form is unchanged
+- `assets/board.png` — 2026-12-16
+  - board of `storefront`, sidebar collapsed
+- `assets/promo/*.png` — 2026-12-16
+  - Store card + listing images, 2000×1250
+  - source: `demo/promo/index.html`, shots in `demo/promo/shots/`
+  - shots: desktop 1440×900, phone 390×844
+  - phone shot: app header cropped, shows the machine name
+  - drag mid-state: mouse events via `browser_evaluate`, no `mouseup`
+  - render: serve `demo/`, open `promo/index.html?s=<id>` at 2000×1250
+  - screenshot is 2×, then `sips -Z 2000`

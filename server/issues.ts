@@ -8,6 +8,7 @@ import type {
   listIssuesRpc,
   matchProjectsRpc,
   searchAttachmentsRpc,
+  updateIssueRpc,
 } from "../shared/gitlab";
 import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab";
 import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote";
@@ -15,6 +16,7 @@ import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote }
 interface GitLabLabel {
   name: string;
   color?: string | null;
+  priority?: number | null;
 }
 
 export interface ResolvedSettings {
@@ -94,6 +96,77 @@ export async function getIssue(
   }
 }
 
+function writeFailure(error: unknown, host: string) {
+  if (error instanceof GlabError && error.kind === "forbidden") {
+    return { status: "forbidden" as const, host: error.host ?? host, message: error.message };
+  }
+  return failure(error, host);
+}
+
+/** Applies one board or detail change. Usernames and milestone titles become GitLab IDs here. */
+export async function updateIssue(
+  { target, patch }: RpcInput<typeof updateIssueRpc>,
+  settings: ResolvedSettings,
+): Promise<RpcOutput<typeof updateIssueRpc>> {
+  const { host, project, iid } = target;
+  try {
+    const projectPath = `projects/${encodeProject(project)}`;
+    const fields: Record<string, string> = {};
+    if (patch.addLabels?.length) fields.add_labels = patch.addLabels.join(",");
+    if (patch.removeLabels?.length) fields.remove_labels = patch.removeLabels.join(",");
+    if (patch.state) fields.state_event = patch.state === "closed" ? "close" : "reopen";
+    if (patch.assignee !== undefined) {
+      fields.assignee_ids =
+        patch.assignee === null ? "0" : String(await userId(host, patch.assignee, settings));
+    }
+    if (patch.milestone !== undefined) {
+      fields.milestone_id =
+        patch.milestone === null
+          ? "0"
+          : String(await milestoneId(host, projectPath, patch.milestone, settings));
+    }
+    if (!Object.keys(fields).length) {
+      return { status: "error", message: "Nothing to change." };
+    }
+    const raw = await glabApi<GitLabIssue>(host, `${projectPath}/issues/${iid}`, settings.glabPath, {
+      method: "PUT",
+      fields,
+    });
+    return { status: "ok", issue: toIssue(host, raw) };
+  } catch (error) {
+    return writeFailure(error, host);
+  }
+}
+
+async function userId(host: string, username: string, settings: ResolvedSettings): Promise<number> {
+  const users = await glabApi<{ id: number; username: string }[]>(
+    host,
+    `users?${query({ username })}`,
+    settings.glabPath,
+  );
+  const user = users.find((entry) => entry.username.toLowerCase() === username.toLowerCase());
+  if (!user) throw new GlabError("other", `There is no user @${username} on ${host}.`, host);
+  return user.id;
+}
+
+async function milestoneId(
+  host: string,
+  projectPath: string,
+  title: string,
+  settings: ResolvedSettings,
+): Promise<number> {
+  const milestones = await glabApi<{ id: number; title: string }[]>(
+    host,
+    `${projectPath}/milestones?${query({ title, include_ancestors: "true" })}`,
+    settings.glabPath,
+  );
+  const milestone = milestones.find((entry) => entry.title === title);
+  if (!milestone) {
+    throw new GlabError("other", `The project has no milestone "${title}".`, host);
+  }
+  return milestone.id;
+}
+
 export async function listIssues(
   input: RpcInput<typeof listIssuesRpc>,
   settings: ResolvedSettings,
@@ -114,7 +187,7 @@ async function fetchIssues(
     search: input.search.trim(),
     order_by: "updated_at",
     sort: "desc",
-    per_page: PAGE_SIZE,
+    per_page: input.perPage ?? PAGE_SIZE,
     with_labels_details: "true",
     labels: input.labels?.length ? input.labels.join(",") : undefined,
   };
@@ -137,7 +210,11 @@ async function fetchIssues(
       host: remote.host,
       project: remote.path,
       issues: raw.map((issue) => toIssue(remote.host, issue)),
-      labels: labels.map((label) => ({ name: label.name, color: label.color ?? null })),
+      labels: labels.map((label) => ({
+        name: label.name,
+        color: label.color ?? null,
+        priority: label.priority ?? null,
+      })),
     };
   }
 

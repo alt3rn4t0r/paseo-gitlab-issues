@@ -1,83 +1,185 @@
 #!/usr/bin/env python3
-"""Fake glab for listing screenshots: answers `--version` and `api --hostname H ENDPOINT` from fixtures."""
-import json, sys, urllib.parse, datetime
+"""Fake glab for listing screenshots.
+
+Answers `--version` and `api --hostname H [--method M] [--raw-field k=v ...] ENDPOINT` from fixtures.
+Writes (PUT on an issue) are kept in a JSON state file, so board moves survive a reload:
+$GLAB_DEMO_STATE, default /tmp/paseo-demo/glab-state.json. Delete the file to reset.
+Touch /tmp/paseo-demo/read-only ($GLAB_DEMO_READ_ONLY) to refuse writes like a read_api token.
+"""
+import datetime, json, os, sys, urllib.parse
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 def ago(**kw): return (NOW - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
+STATE_FILE = os.environ.get("GLAB_DEMO_STATE", "/tmp/paseo-demo/glab-state.json")
+# Touch this file to answer writes like a read_api token does.
+READ_ONLY_FLAG = os.environ.get("GLAB_DEMO_READ_ONLY", "/tmp/paseo-demo/read-only")
+
+# name: (color, priority)
 LABELS = {
-  "bug": "#dc4c3e", "checkout": "#428bca", "priority::high": "#e9a23b", "feature": "#2da160",
-  "search": "#8e44ad", "payments": "#6c757d", "performance": "#d9534f", "ui": "#5843ad", "docs": "#7f8c8d",
-  "priority::low": "#95a5a6",
+  "workflow::ready": ("#4c8dff", 1), "workflow::in progress": ("#e0a63a", 2),
+  "workflow::in review": ("#a46ee0", 3),
+  "priority::critical": ("#dc4c3e", None), "priority::high": ("#e9a23b", None),
+  "priority::medium": ("#8a8f98", None), "priority::low": ("#95a5a6", None),
+  "bug": ("#dc4c3e", None), "checkout": ("#428bca", None), "feature": ("#2da160", None),
+  "search": ("#8e44ad", None), "payments": ("#6c757d", None), "performance": ("#d9534f", None),
+  "ui": ("#5843ad", None), "docs": ("#7f8c8d", None), "security": ("#c2537b", None), "api": ("#d4a72c", None),
 }
-def user(u): return {"username": u, "name": u}
+USERS = {"jan": 1, "petr": 2, "eva": 3, "tomas": 4, "marta": 5, "ondra": 6}
+MILESTONES = {"v4.19": 11, "v4.20": 12, "Q1": 21}
+
+def user(u): return {"id": USERS.get(u, 99), "username": u, "name": u}
+
 ISSUES = [
   dict(iid=142, p="acme/storefront", t="Checkout fails when the cart has a gift card and a discount code",
-       l=["bug","checkout","priority::high"], m="v4.19", a=["jan"], au="petr", u=ago(hours=2),
+       l=["bug","checkout","priority::critical","workflow::in progress"], m="v4.19", a=["jan"], au="petr", u=ago(hours=2),
        d="## Steps to reproduce\n\n1. Add any product to the cart\n2. Apply the gift card `GC-TEST-50`\n3. Apply the discount code `WINTER10`\n4. Click **Pay now**\n\n## Expected\n\nThe order is placed and both reductions appear on the receipt.\n\n## Actual\n\nThe payment step returns `422 Unprocessable Entity` and the cart total shows a negative tax line.\n\nHappens on web and mobile since release 4.18.",
        notes=[("petr", "Reproduced on staging too. Only with a gift card **and** a code together.", ago(days=1)),
               ("jan", "Looks like tax rounding after the second discount. `totals.ts` applies tax before the gift card.", ago(hours=3))]),
-  dict(iid=139, p="acme/storefront", t="Add Apple Pay to the express checkout", l=["feature","checkout"], m="v4.20",
-       a=["jan"], au="marta", u=ago(days=1), d="Customers on iOS ask for Apple Pay in the express checkout.\n\n- [ ] Merchant ID\n- [ ] Button in the mini cart\n- [ ] Fallback to card form", notes=[]),
-  dict(iid=133, p="acme/storefront", t="Search returns no results for queries with accents", l=["bug","search"], m=None,
+  dict(iid=139, p="acme/storefront", t="Add Apple Pay to the express checkout", l=["feature","checkout","priority::medium"], m="v4.20",
+       a=["eva"], au="marta", u=ago(days=1), d="Customers on iOS ask for Apple Pay in the express checkout.\n\n- [ ] Merchant ID\n- [ ] Button in the mini cart\n- [ ] Fallback to card form", notes=[]),
+  dict(iid=133, p="acme/storefront", t="Search returns no results for queries with accents", l=["bug","search","priority::high","workflow::ready"], m="v4.19",
        a=["jan"], au="tomas", u=ago(days=2), d="Searching for `kávovar` returns nothing, `kavovar` works. The index strips accents but the query does not.", notes=[("tomas","Same for `čaj`.", ago(days=2))]),
-  dict(iid=58, p="acme/payments-api", t="Webhook retries create duplicate refunds", l=["bug","payments","priority::high"], m="Q1",
-       a=["jan"], au="ondra", u=ago(days=2), d="When the provider retries a `refund.succeeded` webhook, we create a second refund record. The handler is not idempotent.", notes=[]),
-  dict(iid=51, p="acme/payments-api", t="Refund e-mail shows the wrong currency", l=["bug","payments"], m=None,
-       a=["jan"], au="marta", u=ago(days=3), d="Orders paid in EUR get a refund e-mail in CZK.", notes=[]),
+  dict(iid=149, p="acme/storefront", t="Rate-limit the coupon validation endpoint", l=["security","api","priority::high","workflow::ready"], m="v4.19",
+       a=[], au="ondra", u=ago(days=3), d="Bots try thousands of coupon codes per minute.", notes=[]),
+  dict(iid=58, p="acme/payments-api", t="Webhook retries create duplicate refunds", l=["bug","payments","priority::high","workflow::in progress"], m="Q1",
+       a=["petr","jan"], au="ondra", u=ago(hours=5), d="When the provider retries a `refund.succeeded` webhook, we create a second refund record. The handler is not idempotent.", notes=[("petr","Adding an idempotency key per event id.", ago(hours=6))]),
+  dict(iid=51, p="acme/payments-api", t="Refund e-mail shows the wrong currency", l=["bug","payments","priority::medium","workflow::ready"], m=None,
+       a=["tomas"], au="marta", u=ago(days=3), d="Orders paid in EUR get a refund e-mail in CZK.", notes=[]),
+  dict(iid=144, p="acme/storefront", t="Show a delivery date estimate on the product page", l=["feature","ui","priority::medium","workflow::in progress"], m="v4.20",
+       a=["eva"], au="marta", u=ago(days=1), d="Use the warehouse cut-off time and the carrier SLA.", notes=[("eva","Design is in Figma.", ago(days=1))]),
+  dict(iid=128, p="acme/storefront", t="Persist the cart across devices for signed-in users", l=["feature","checkout","priority::high","workflow::in review"], m="v4.19",
+       a=["tomas"], au="jan", u=ago(hours=6), d="Store the cart server-side once the customer signs in.", notes=[("jan","Looks good, two small comments in the MR.", ago(hours=7))]),
+  dict(iid=55, p="acme/payments-api", t="Retry Stripe 5xx responses with exponential back-off", l=["api","payments","priority::medium","workflow::in review"], m="Q1",
+       a=["petr"], au="petr", u=ago(days=1), d="Three retries, 200 ms base, full jitter.", notes=[]),
   dict(iid=47, p="acme/storefront", t="Lazy-load product images below the fold", l=["performance","ui","priority::low"], m="v4.20",
-       a=["jan"], au="jan", u=ago(days=4), d="Category pages load 60 images up front. LCP is 4.1 s on mobile.", notes=[]),
-  dict(iid=44, p="acme/storefront", t="Document the release checklist", l=["docs"], m=None,
-       a=["jan"], au="jan", u=ago(days=6), d="Write down the steps we run before each release.", notes=[]),
+       a=["eva"], au="jan", u=ago(days=4), d="Category pages load 60 images up front. LCP is 4.1 s on mobile.", notes=[]),
+  dict(iid=44, p="acme/storefront", t="Document the release checklist", l=["docs","priority::low"], m=None,
+       a=[], au="jan", u=ago(days=6), d="Write down the steps we run before each release.", notes=[]),
+  dict(iid=121, p="acme/storefront", t="Newsletter sign-up ignores the consent checkbox", l=["bug","priority::high"], m="v4.19",
+       a=["marta"], au="marta", u=ago(days=9), d="Fixed in 4.18.2.", notes=[], s="closed"),
+  dict(iid=40, p="acme/payments-api", t="Log the PSP reference on every payment", l=["payments","priority::low"], m="Q1",
+       a=["petr"], au="petr", u=ago(days=12), d="Done.", notes=[], s="closed"),
 ]
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    with open(STATE_FILE, "w") as f: json.dump(state, f)
+
+def key(i): return f"{i['p']}#{i['iid']}"
+
+def current(i, state):
+    """The fixture with saved writes applied."""
+    i = dict(i, s=i.get("s", "opened"))
+    i.update(state.get(key(i), {}))
+    return i
 
 def issue_json(i, detailed):
     pid = i["p"]
     return {
-      "id": 10000 + i["iid"] + (500 if "payments" in pid else 0), "iid": i["iid"], "title": i["t"], "state": "opened",
+      "id": 10000 + i["iid"] + (500 if "payments" in pid else 0), "iid": i["iid"], "title": i["t"], "state": i["s"],
       "description": i["d"],
-      "labels": [{"name": n, "color": LABELS[n]} for n in i["l"]] if detailed else list(i["l"]),
+      "labels": [{"name": n, "color": LABELS[n][0]} for n in i["l"]] if detailed else list(i["l"]),
       "milestone": {"title": i["m"]} if i["m"] else None,
       "author": user(i["au"]), "assignees": [user(x) for x in i["a"]], "updated_at": i["u"],
+      "user_notes_count": len(i["notes"]),
       "web_url": f"https://gitlab.com/{pid}/-/issues/{i['iid']}",
       "references": {"full": f"{pid}#{i['iid']}"},
     }
 
+def fail(message):
+    print(message, file=sys.stderr); sys.exit(1)
+
+def parse(argv):
+    method, fields, rest = "GET", {}, []
+    it = iter(argv[1:])
+    for arg in it:
+        if arg == "--hostname": next(it)
+        elif arg in ("--method", "-X"): method = next(it)
+        elif arg in ("--raw-field", "-f", "--field", "-F"):
+            k, _, v = next(it).partition("="); fields[k] = v
+        else: rest.append(arg)
+    return method, fields, rest[-1]
+
+def write(i, fields, state):
+    change = state.get(key(i), {})
+    labels = list(current(i, state)["l"])
+    for name in filter(None, fields.get("remove_labels", "").split(",")):
+        if name in labels: labels.remove(name)
+    for name in filter(None, fields.get("add_labels", "").split(",")):
+        if name not in LABELS: fail(f"HTTP 400 label {name} does not exist")
+        scope = name.rpartition("::")[0]
+        if scope: labels = [n for n in labels if n.rpartition("::")[0] != scope]
+        if name not in labels: labels.append(name)
+    change["l"] = labels
+    if "state_event" in fields: change["s"] = "closed" if fields["state_event"] == "close" else "opened"
+    if "assignee_ids" in fields:
+        ids = [int(x) for x in fields["assignee_ids"].split(",") if x and x != "0"]
+        change["a"] = [u for u, n in USERS.items() if n in ids]
+    if "milestone_id" in fields:
+        mid = int(fields["milestone_id"] or 0)
+        change["m"] = next((t for t, n in MILESTONES.items() if n == mid), None)
+    change["u"] = NOW.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    state[key(i)] = change
+    save_state(state)
+
 def main(argv):
     if "--version" in argv:
         print("glab 1.50.0 (demo)"); return
-    if argv[:1] != ["api"]:
-        print("unsupported", file=sys.stderr); sys.exit(1)
-    endpoint = argv[-1]
+    if argv[:1] != ["api"]: fail("unsupported")
+    method, fields, endpoint = parse(argv)
     path, _, qs = endpoint.partition("?")
     q = dict(urllib.parse.parse_qsl(qs))
     parts = path.split("/")
+    state = load_state()
+    issues = [current(i, state) for i in ISSUES]
+
     def listing(items):
-        if q.get("state") == "closed": items = []
+        if q.get("state") in ("opened", "closed"): items = [i for i in items if i["s"] == q["state"]]
         s = q.get("search", "").lower()
         if s: items = [i for i in items if s in i["t"].lower()]
         if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
+        if q.get("scope") == "assigned_to_me": items = [i for i in items if "jan" in i["a"]]
         wanted = [n for n in q.get("labels", "").split(",") if n]
         if wanted: items = [i for i in items if all(n in i["l"] for n in wanted)]
+        items = sorted(items, key=lambda i: i["u"], reverse=True)
         detailed = q.get("with_labels_details") == "true"
         return [issue_json(i, detailed) for i in items]
+
+    if parts == ["user"]:
+        print(json.dumps(user("jan"))); return
+    if parts == ["users"]:
+        name = q.get("username", "")
+        print(json.dumps([user(name)] if name in USERS else [])); return
     if parts == ["issues"]:
-        print(json.dumps(listing(ISSUES))); return
+        print(json.dumps(listing(issues))); return
     if parts[0] == "projects":
         proj = urllib.parse.unquote(parts[1])
-        items = [i for i in ISSUES if i["p"] == proj]
+        items = [i for i in issues if i["p"] == proj]
         if parts[2:] == ["labels"]:
-            print(json.dumps([{"name": n, "color": c} for n, c in LABELS.items()])); return
+            print(json.dumps([{"name": n, "color": c, "priority": p} for n, (c, p) in LABELS.items()])); return
+        if parts[2:] == ["milestones"]:
+            t = q.get("title")
+            print(json.dumps([{"id": n, "title": m} for m, n in MILESTONES.items() if not t or t == m])); return
         if len(parts) == 3:
             print(json.dumps(listing(items))); return
-        iid = int(parts[3]); found = [i for i in items if i["iid"] == iid]
-        if not found:
-            print("HTTP 404", file=sys.stderr); sys.exit(1)
-        i = found[0]
+        iid = int(parts[3]); found = [i for i in ISSUES if i["p"] == proj and i["iid"] == iid]
+        if not found: fail("HTTP 404")
+        if method == "PUT" and len(parts) == 4:
+            if os.path.exists(READ_ONLY_FLAG):
+                fail('HTTP 403: {"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token."}')
+            write(found[0], fields, state)
+            print(json.dumps(issue_json(current(found[0], state), False))); return
+        i = current(found[0], state)
         if len(parts) == 5 and parts[4] == "notes":
             print(json.dumps([{"id": n, "body": b, "system": False, "created_at": c, "author": user(a)}
                               for n, (a, b, c) in enumerate(i["notes"], 1)])); return
         print(json.dumps(issue_json(i, False))); return
-    print("HTTP 404", file=sys.stderr); sys.exit(1)
+    fail("HTTP 404")
 
 main(sys.argv[1:])

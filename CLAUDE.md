@@ -23,6 +23,9 @@
 - Listing
   - Paseo Store = `OVERVIEW.md` + `media` in `paseo-plugin.json`
   - first image in `media` = the Store card
+    - `assets/promo/1-cover.png` (as of 2026-12-16)
+    - promo style: dark blue, GitLab orange accent
+    - source `demo/promo/`, steps in `demo/README.md`
   - GitHub = `README.md` with screenshots
 - Release → Paseo registry (as of 2026-12-15)
   - Git plugin: registry does not pick up new versions
@@ -64,6 +67,12 @@
 - **Listing screenshots** — maintainer, 2026-12-07
   - demo data only, nothing from real projects
   - description: how it works, kept simple
+- **Promo images** — maintainer, 2026-12-16
+  - style: dark background, GitLab orange accent
+  - background blue, not purple
+  - rejected: light gray first draft
+  - rejected: pastel Paseo promo style, too colorful
+  - promo images first in `media`, cover = Store card
 - **Label filter and list controls** — maintainer, 2026-12-15
   - Approved from an HTML mockup before coding
   - `Labels ▾` menu with search, grouped by scope
@@ -74,6 +83,17 @@
   - scope = dropdown; project "All" → "All issues"
   - Refresh = icon with spinner
   - "My issues": labels collected from loaded issues
+- **Board** — maintainer, 2026-12-16
+  - Approved from an HTML mockup (`mockups/board.html`, not committed)
+  - v1 does everything: drag and drop plus writes
+  - token scope `api`; `read_api` → clear error on write
+  - columns = scoped label (`workflow::` first), state, assignee, milestone
+  - lanes optional; drop in a lane changes that value too
+  - Closed = last column, collapsed; drop = close
+  - Undo bar after each move; "Move…" menu without dragging
+  - agent on card = agent titled `<reference>: …` by the send dialog
+  - view, columns and lanes saved per project in plugin settings
+  - left out of v1: WIP limits, keyboard J/K
 - **ADE research** (Conductor, VS Code GitLab Workflow, Superset), 2026-12-07
   - Common: list in the sidebar, "start work from issue"
   - A detail panel beside the chat exists nowhere else

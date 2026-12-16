@@ -11,7 +11,7 @@ const FALLBACK_PATHS = [
 
 const MAX_DESCRIPTION = 20_000;
 
-export type GlabErrorKind = "auth" | "missing" | "not_found" | "other";
+export type GlabErrorKind = "auth" | "forbidden" | "missing" | "not_found" | "other";
 
 export class GlabError extends Error {
   readonly kind: GlabErrorKind;
@@ -53,11 +53,33 @@ export async function findGlab(glabPath: string): Promise<string> {
   );
 }
 
-/** Runs `glab api` and parses the JSON response. */
-export async function glabApi<T>(host: string, endpoint: string, glabPath: string): Promise<T> {
+export interface GlabWrite {
+  method: "PUT" | "POST";
+  /** Sent as string fields (`--raw-field`). */
+  fields: Record<string, string>;
+}
+
+/** The `glab api` arguments; a write adds the method and one `--raw-field` per field. */
+export function glabApiArgs(host: string, endpoint: string, write?: GlabWrite): string[] {
+  const args = ["api", "--hostname", host];
+  if (write) {
+    args.push("--method", write.method);
+    for (const [key, value] of Object.entries(write.fields)) args.push("--raw-field", `${key}=${value}`);
+  }
+  args.push(endpoint);
+  return args;
+}
+
+/** Runs `glab api` and parses the JSON response. Pass `write` to change data. */
+export async function glabApi<T>(
+  host: string,
+  endpoint: string,
+  glabPath: string,
+  write?: GlabWrite,
+): Promise<T> {
   const glab = await findGlab(glabPath);
   try {
-    const { stdout } = await execCommand(glab, ["api", "--hostname", host, endpoint], {
+    const { stdout } = await execCommand(glab, glabApiArgs(host, endpoint, write), {
       timeout: 20_000,
       maxBuffer: 20 * 1024 * 1024,
     });
@@ -67,7 +89,7 @@ export async function glabApi<T>(host: string, endpoint: string, glabPath: strin
   }
 }
 
-function classifyFailure(host: string, error: unknown): GlabError {
+export function classifyFailure(host: string, error: unknown): GlabError {
   const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
   const firstLine = stderr.split("\n").find((line) => line.trim()) ?? String(error);
   if (
@@ -76,6 +98,20 @@ function classifyFailure(host: string, error: unknown): GlabError {
     )
   ) {
     return new GlabError("auth", `You are not logged in to ${host}.`, host);
+  }
+  if (/insufficient_scope/i.test(stderr)) {
+    return new GlabError(
+      "forbidden",
+      `Your ${host} token can only read. Log in again with a token that has the api scope.`,
+      host,
+    );
+  }
+  if (/\b403\b|forbidden/i.test(stderr)) {
+    return new GlabError(
+      "forbidden",
+      `${host} refused the change. Your role in the project may not allow editing issues.`,
+      host,
+    );
   }
   if (/404/.test(stderr)) {
     return new GlabError(
@@ -107,6 +143,7 @@ export interface GitLabIssue {
   author: GitLabUser | null;
   assignees: GitLabUser[] | null;
   updated_at: string;
+  user_notes_count?: number;
   web_url: string;
   references?: { full?: string };
 }
@@ -156,6 +193,7 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
     author,
     assignees,
     updatedAt: raw.updated_at,
+    comments: raw.user_notes_count ?? 0,
     webUrl: raw.web_url,
     description,
     attachment: {

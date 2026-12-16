@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GitLab issues — promo</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --purple: #7759c2;
+    --orange: #fc6d26;
+    --orange-2: #fca326;
+    --red: #e24329;
+    --text: #f3f6fc;
+    --muted: #a9b6cf;
+    --line: #33425e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body { font-family: "Lato", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif; color: var(--text); }
+  .slide {
+    position: relative; width: 2000px; height: 1250px; overflow: hidden; margin: 0 auto 40px;
+    background:
+      radial-gradient(1200px 820px at -6% -10%, rgba(46, 104, 214, .58), transparent 68%),
+      radial-gradient(900px 650px at 108% 112%, rgba(252, 109, 38, .16), transparent 70%),
+      var(--bg);
+  }
+  body.single .slide { margin: 0; }
+
+  .brand { display: flex; align-items: center; gap: 26px; }
+  .logo {
+    width: 64px; height: 64px; border-radius: 14px;
+    background: linear-gradient(145deg, var(--orange-2), var(--orange) 45%, var(--red));
+    display: flex; align-items: flex-start; justify-content: center; gap: 6px; padding: 15px 0;
+    box-shadow: 0 10px 30px -10px rgba(252, 109, 38, .6);
+  }
+  .logo i { display: block; width: 9px; border-radius: 3px; background: rgba(255,255,255,.95); }
+  .brand span { font-size: 34px; color: #d6e0f2; letter-spacing: .005em; }
+
+  h1 { font-size: 96px; line-height: 1.02; letter-spacing: -0.035em; font-weight: 800; color: var(--text); }
+  h1 em { font-style: normal; color: var(--orange); }
+  .sub { font-size: 36px; line-height: 1.36; color: var(--muted); }
+  .sub code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: .86em; color: #ffd2bb; background: rgba(252,109,38,.14); padding: 0 10px; border-radius: 8px; }
+
+  .copy { position: absolute; left: 115px; top: 50%; transform: translateY(-50%); width: 700px; }
+  .copy .brand { margin-bottom: 70px; }
+  .copy .sub { margin-top: 44px; }
+  .top { position: absolute; left: 115px; top: 80px; right: 100px; }
+  .top .brand { margin-bottom: 56px; }
+  .top .sub { margin-top: 26px; }
+
+  .chips { display: flex; align-items: center; gap: 18px; margin-top: 60px; }
+  .chip { border: 2px solid var(--line); background: rgba(255,255,255,.04); border-radius: 999px; padding: 12px 26px; font-size: 32px; color: #e4eaf6; white-space: nowrap; }
+  .sep { color: #66779a; font-size: 30px; }
+
+  .window {
+    position: absolute; background: #1c1c1d; border: 1px solid #3a3a3c; border-radius: 22px; overflow: hidden;
+    box-shadow: 0 60px 120px -40px rgba(0,0,0,.8);
+  }
+  .titlebar { height: 50px; display: flex; align-items: center; gap: 12px; padding-left: 22px; background: #232325; border-bottom: 1px solid #2e2e30; }
+  .titlebar i { width: 18px; height: 18px; border-radius: 50%; background: #48484c; }
+  .crop { background-repeat: no-repeat; }
+
+  .callout { position: absolute; padding: 10px; border-radius: 30px; background: rgba(252, 109, 38, .16); box-shadow: 0 40px 100px -30px rgba(0,0,0,.9); }
+  .callout > .inner { border: 3px solid var(--orange); border-radius: 22px; overflow: hidden; background: #141a27; }
+
+  .code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 30px; line-height: 1.55; }
+  .code .head { display: flex; align-items: center; gap: 16px; padding: 22px 30px; border-bottom: 1px solid #2b3850; color: #d3dcee; }
+  .code .badge { font-size: 22px; font-weight: 700; color: #1a1208; background: var(--orange); border-radius: 8px; padding: 2px 12px; }
+  .code .body { padding: 26px 30px 30px; }
+  .code .k { color: #8f9eba; display: inline-block; width: 260px; }
+  .code .hl { color: #ffd2bb; background: rgba(252,109,38,.2); border-radius: 6px; padding: 0 8px; }
+  .code .del { color: #9aa8c2; text-decoration: line-through; text-decoration-color: rgba(226,67,41,.8); }
+
+  .phone { position: absolute; background: #0b0a0f; border-radius: 64px; padding: 13px; border: 1px solid #34405a; box-shadow: 0 60px 120px -40px rgba(0,0,0,.9); }
+  .phone .screen { border-radius: 52px; overflow: hidden; background: #1b1b1b; }
+  .callout.phone-ring { border-radius: 82px; padding: 10px; }
+  .callout.phone-ring > .inner { border-radius: 74px; background: transparent; }
+  .callout.phone-ring .phone { position: static; border: none; box-shadow: none; }
+  .status { height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 6px 38px 0 46px; color: #fff; font-size: 19px; font-weight: 600; }
+  .island { width: 118px; height: 34px; border-radius: 20px; background: #000; }
+  .icons { display: flex; gap: 5px; align-items: flex-end; }
+  .icons i { display: block; background: #fff; border-radius: 2px; }
+</style>
+</head>
+<body>
+<div id="slides"></div>
+<script>
+// Shots are 2x device pixels from the demo daemon.
+const SHOTS = {
+  "board-all":   { src: "shots/board-all.png",   w: 2880, h: 1800 },
+  "drag":        { src: "shots/drag.png",        w: 2880, h: 1800 },
+  "undo":        { src: "shots/undo.png",        w: 2880, h: 1800 },
+  "lanes":       { src: "shots/lanes.png",       w: 2880, h: 1800 },
+  "phone-board": { src: "shots/phone-board.png", w: 780,  h: 1688 },
+  "phone-move":  { src: "shots/phone-move.png",  w: 780,  h: 1688 },
+};
+
+// crop = [x, y, w, h] in shot pixels, drawn `dw` wide.
+function crop(name, [x, y, w, h], dw) {
+  const s = SHOTS[name], k = dw / w;
+  return `<div class="crop" style="width:${dw}px;height:${Math.round(h * k)}px;
+    background-image:url(${s.src});background-size:${s.w * k}px ${s.h * k}px;
+    background-position:${-x * k}px ${-y * k}px"></div>`;
+}
+const at = (l, t) => `left:${l}px;top:${t}px`;
+
+function win(name, box, dw, l, t) {
+  return `<div class="window" style="${at(l, t)}"><div class="titlebar"><i></i><i></i><i></i></div>${crop(name, box, dw)}</div>`;
+}
+function callout(inner, l, t, extra = "") {
+  return `<div class="callout ${extra}" style="${at(l, t)}"><div class="inner">${inner}</div></div>`;
+}
+
+// Phone: the app header shows the machine name, so it is cropped off and a status bar is drawn instead.
+function phoneScreen(name, dw, h) {
+  const status = `<div class="status"><span>09:41</span><span class="island"></span>
+    <span class="icons"><i style="width:4px;height:7px"></i><i style="width:4px;height:10px"></i><i style="width:4px;height:13px"></i><i style="width:26px;height:13px;border-radius:4px;margin-left:6px"></i></span></div>`;
+  return `<div class="screen" style="width:${dw}px">${status}${crop(name, [0, 132, 780, h], dw)}</div>`;
+}
+const phone = (name, dw, l, t, h) => `<div class="phone" style="${at(l, t)}">${phoneScreen(name, dw, h)}</div>`;
+const phoneRing = (name, dw, l, t, h) => callout(`<div class="phone">${phoneScreen(name, dw, h)}</div>`, l, t, "phone-ring");
+
+const BRAND = `<div class="brand"><div class="logo"><i style="height:34px"></i><i style="height:22px"></i><i style="height:28px"></i></div><span>GitLab issues for Paseo</span></div>`;
+const chips = (items) => `<div class="chips">${items.map((c) => `<span class="chip">${c}</span>`).join('<span class="sep">›</span>')}</div>`;
+
+const SLIDES = [
+  {
+    id: "cover",
+    html: () => `
+      <div class="top">${BRAND}
+        <h1>Your GitLab board, <em>inside Paseo.</em></h1>
+        <p class="sub">Drag issues across columns. Labels, state and assignees change in GitLab.</p>
+      </div>
+      ${win("board-all", [0, 0, 2880, 1480], 1240, 90, 470)}
+      ${phoneRing("phone-board", 330, 1430, 470, 1220)}`,
+  },
+  {
+    id: "drag",
+    html: () => `
+      <div class="copy">${BRAND}
+        <h1>Drag a card. <em>GitLab follows.</em></h1>
+        <p class="sub">Drop it on a column to set its <code>workflow::</code> label. Drop it on Closed to close the issue.</p>
+      </div>
+      ${win("drag", [0, 0, 2880, 1640], 1120, 850, 150)}
+      ${callout(`<div class="code">
+          <div class="head"><span class="badge">PUT</span> acme/storefront#133</div>
+          <div class="body">
+            <div><span class="k">add_labels</span><span class="hl">workflow::in review</span></div>
+            <div><span class="k">remove_labels</span><span class="del">workflow::ready</span></div>
+          </div></div>`, 1000, 780)}`,
+  },
+  {
+    id: "undo",
+    html: () => `
+      <div class="copy">${BRAND}
+        <h1>Wrong column? <em>Undo.</em></h1>
+        <p class="sub">Every move shows Undo for a few seconds. One click writes the old values back.</p>
+      </div>
+      ${win("undo", [0, 0, 2880, 1800], 1080, 860, 150)}
+      ${callout(crop("undo", [1214, 1692, 452, 82], 520), 1180, 820)}`,
+  },
+  {
+    id: "lanes",
+    html: () => `
+      <div class="copy">${BRAND}
+        <h1 style="font-size:84px">Columns by status.<br><em>Lanes by person.</em></h1>
+        <p class="sub">Drop a card into another lane<br>to reassign the issue.</p>
+        ${chips(["Columns", "Lanes", "Drop"])}
+      </div>
+      ${win("lanes", [0, 0, 2880, 1800], 1120, 850, 190)}`,
+  },
+  {
+    id: "phone",
+    html: () => `
+      <div class="copy">${BRAND}
+        <h1>No dragging <em>needed.</em></h1>
+        <p class="sub">On a phone, the ⋯ menu on each card picks the column. It works with a keyboard too.</p>
+      </div>
+      ${phone("phone-board", 380, 920, 150, 1400)}
+      ${phoneRing("phone-move", 380, 1440, 200, 1400)}`,
+  },
+];
+
+const only = new URLSearchParams(location.search).get("s");
+const list = only ? SLIDES.filter((s) => s.id === only) : SLIDES;
+if (only) document.body.classList.add("single");
+document.getElementById("slides").innerHTML = list.map((s) => `<section class="slide" id="${s.id}">${s.html()}</section>`).join("");
+</script>
+</body>
+</html>

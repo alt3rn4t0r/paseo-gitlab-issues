@@ -1,10 +1,11 @@
 import { openExternalUrl, useRpc, type PluginHostNavigationActions } from "@getpaseo/plugin/client";
 import { copyText, Icon, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import {
   getIssueRpc,
+  updateIssueRpc,
   type Issue,
   type IssueTarget,
 } from "../shared/gitlab";
@@ -32,6 +33,8 @@ interface IssueDetailProps {
   navigation?: PluginHostNavigationActions;
   /** Shown as a back arrow on compact layouts, where the detail replaces the list. */
   onBack?: () => void;
+  /** Shown as an × when the detail sits beside the board. */
+  onClose?: () => void;
 }
 
 export function issueQueryKey(target: IssueTarget) {
@@ -47,9 +50,29 @@ export function IssueDetail({
   workspaceId,
   navigation,
   onBack,
+  onClose,
 }: IssueDetailProps) {
   const getIssue = useRpc(getIssueRpc);
+  const updateIssue = useRpc(updateIssueRpc);
+  const queryClient = useQueryClient();
   const toast = useToast();
+  const toggleState = useMutation({
+    mutationFn: async (state: "opened" | "closed") => {
+      const result = await updateIssue({ target, patch: { state } });
+      if (result.status !== "ok") throw new Error(result.message);
+      return result.issue;
+    },
+    onSuccess: async (changed) => {
+      toast.show(changed.state === "closed" ? `Closed #${changed.iid}` : `Reopened #${changed.iid}`, {
+        variant: "success",
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: issueQueryKey(target) }),
+        queryClient.invalidateQueries({ queryKey: ["gitlab-issues"] }),
+      ]);
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   const detail = useQuery({
     queryKey: issueQueryKey(target),
     queryFn: () => getIssue(target),
@@ -110,6 +133,15 @@ export function IssueDetail({
           {issue.reference}
         </Text>
         <View style={{ flex: 1 }} />
+        <Chip
+          theme={theme}
+          icon={issue.state === "closed" ? "RotateCcw" : "CircleCheck"}
+          label={
+            toggleState.isPending ? "Saving…" : issue.state === "closed" ? "Reopen" : "Close issue"
+          }
+          disabled={toggleState.isPending}
+          onPress={() => toggleState.mutate(issue.state === "closed" ? "opened" : "closed")}
+        />
         <IconButton theme={theme} icon="Copy" label="Copy link" onPress={() => void copy()} />
         <IconButton
           theme={theme}
@@ -117,6 +149,7 @@ export function IssueDetail({
           label="Open in GitLab"
           onPress={() => void openExternalUrl(issue.webUrl)}
         />
+        {onClose ? <IconButton theme={theme} icon="X" label="Close detail" onPress={onClose} /> : null}
       </View>
 
       <Text style={styles.title} selectable>

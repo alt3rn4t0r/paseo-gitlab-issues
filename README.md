@@ -7,11 +7,14 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 ## What it does
 
 - **Read issues without leaving Paseo.** The GitLab issues screen lists issues assigned to you or created by you. Click one to read it beside the list: state, assignees, milestone, labels in their GitLab colors, the description and the comments.
+- **Board with drag and drop.** Switch a list to Board. Columns come from a scoped label such as `workflow::`, the state, the assignee or the milestone. Dragging a card writes the change to GitLab, with Undo. Optional swimlanes by assignee or milestone.
 - **Filter by label.** The Labels menu groups scoped labels (`type::bug`) by scope and allows one per scope, as GitLab does. Clicking a label on an issue filters by it too.
 - **Send an issue to an agent.** "Send to agent…" starts a new agent or sends the issue to a chat that is already open. The agent gets the issue with its comments.
 - **Work on the right project.** The plugin matches the issue's GitLab project to your local projects by Git remote. When nothing matches, it asks instead of guessing.
 - **Issues next to your code.** In a workspace, the GitLab issues panel lists the issues of that repository and opens each one in a tab beside the chat.
 - **Attach an issue to any prompt.** "GitLab issue" appears in the composer's attachment menu.
+
+![Board grouped by workflow:: labels: no workflow, ready, in progress, in review, and a collapsed Closed column](assets/board.png)
 
 ![Labels menu: scoped labels grouped by scope, one per scope, the bug filter active](assets/label-filter.png)
 
@@ -34,7 +37,7 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 
 ## Log in
 
-If `glab` is already logged in to your GitLab host, there is nothing to do. Otherwise open the GitLab issues screen and paste a personal access token with the `read_api` scope. The plugin checks it and saves it with `glab auth login`; the plugin itself stores no tokens.
+If `glab` is already logged in to your GitLab host, there is nothing to do. Otherwise open the GitLab issues screen and paste a personal access token with the `api` scope (`read_api` is enough without the board's writes). The plugin checks it and saves it with `glab auth login`; the plugin itself stores no tokens.
 
 ![Login form with the GitLab host and a token field](assets/login.png)
 
@@ -59,8 +62,9 @@ Screenshots in `assets/` come from a demo daemon with made-up data, see [demo/RE
 | Path | Runtime | Purpose |
 | --- | --- | --- |
 | `index.client.tsx`, `client/` | Paseo app | Screen, workspace panels, send dialog, settings, attachment source |
-| `client/logic.ts` | Paseo app | Pure helpers (model search, label filter, relative time), importable from Node tests |
-| `index.server.ts`, `server/` | Daemon | `glab api` calls, Git remote parsing, project matching |
+| `client/board.tsx` | Paseo app | Board view, drag and drop, Move menu |
+| `client/logic.ts` | Paseo app | Pure helpers (model search, label filter, board columns and moves, relative time), importable from Node tests |
+| `index.server.ts`, `server/` | Daemon | `glab api` reads and issue updates, Git remote parsing, project matching |
 | `shared/gitlab.ts` | Both | RPC contracts, settings schema |
 | `demo/` | — | Fake `glab` and steps for listing screenshots |
 | `test/` | Node | Unit tests (`npm test`) |
