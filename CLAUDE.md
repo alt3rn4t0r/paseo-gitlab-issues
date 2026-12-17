@@ -38,6 +38,7 @@
     - CLI works: `gh issue create --label submission --body-file`
     - body = copy of the previous update issue
     - bot opens a review PR within ~5 min, maintainers merge it
+  - 0.5.1 = issue #6118 (submitted 2026-12-17)
   - 0.5.0 = issue #6114 (submitted 2026-12-17)
   - 0.4.0 = issue #5958
   - 0.3.0 = issue #5903, PR #5904 (merged 2026-12-16)
