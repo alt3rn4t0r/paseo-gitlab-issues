@@ -23,7 +23,8 @@
 - Listing
   - Paseo Store = `OVERVIEW.md` + `media` in `paseo-plugin.json`
   - first image in `media` = the Store card
-    - `assets/promo/1-cover.png` (as of 2026-12-16)
+    - `assets/promo/1-cover.png` (as of 2026-12-17)
+    - shows the board, saved view tabs, filter bar
     - promo style: dark blue, GitLab orange accent
     - source `demo/promo/`, steps in `demo/README.md`
   - GitHub = `README.md` with screenshots
@@ -43,6 +44,8 @@
   - 0.2.0 = #4800 · 0.1.0 = #4312
   - approval took ~4 h (0.3.0), ~1 h (0.2.0)
   - order: bump PR → merge → annotated tag `vX.Y.Z` → form
+  - toolbar or tabs changed → check promo images
+    - 0.5.0 shipped with the old toolbar on the cover
   - no GitHub releases, tags only
 - Paseo 0.19 rejects custom panel `params` (as of 2026-12-07)
   - error "Panel … does not accept these params"
@@ -75,6 +78,11 @@
   - rejected: light gray first draft
   - rejected: pastel Paseo promo style, too colorful
   - promo images first in `media`, cover = Store card
+- **Cover for filters** — maintainer, 2026-12-17
+  - headline "Every GitLab issue, inside Paseo."
+  - board under saved view "Team board"
+  - callout: tabs + filter bar, replaces phone
+  - released as 0.5.1
 - **Label filter and list controls** — maintainer, 2026-12-15
   - Approved from an HTML mockup before coding
   - `Labels ▾` menu with search, grouped by scope
