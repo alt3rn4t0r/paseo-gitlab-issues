@@ -81,7 +81,11 @@
 - `assets/login.png` — from 2026-12-03, the form is unchanged
 - `assets/board.png` — 2026-12-17
   - board of `storefront`, sidebar collapsed, pane maximized
-- `assets/promo/*.png` — 2026-12-16
+- `assets/promo/1-cover.png` — 2026-12-17
+  - shot `board-all`: view "Team board", In acme/, Board
+  - storefront workspace, pane maximized
+- `assets/promo/2-*.png` … `5-*.png` — 2026-12-16, old toolbar
+- `assets/promo/*.png`
   - Store card + listing images, 2000×1250
   - source: `demo/promo/index.html`, shots in `demo/promo/shots/`
   - shots: desktop 1440×900, phone 390×844

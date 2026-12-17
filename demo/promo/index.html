@@ -128,11 +128,11 @@ const SLIDES = [
     id: "cover",
     html: () => `
       <div class="top">${BRAND}
-        <h1>Your GitLab board, <em>inside Paseo.</em></h1>
-        <p class="sub">Drag issues across columns. Labels, state and assignees change in GitLab.</p>
+        <h1>Every GitLab issue, <em>inside Paseo.</em></h1>
+        <p class="sub">Filter by group, people and labels. Save views as tabs. Drag cards to update GitLab.</p>
       </div>
       ${win("board-all", [0, 0, 2880, 1480], 1240, 90, 470)}
-      ${phoneRing("phone-board", 330, 1430, 470, 1220)}`,
+      ${callout(crop("board-all", [0, 150, 1445, 300], 860), 1050, 640)}`,
   },
   {
     id: "drag",
