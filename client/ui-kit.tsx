@@ -166,14 +166,17 @@ export function DropdownButton({
   open,
   onPress,
   count,
+  set,
 }: {
   theme: Theme;
   label: ReactNode;
   open: boolean;
   onPress: () => void;
   count?: number;
+  /** Highlights a filter that differs from its default. */
+  set?: boolean;
 }) {
-  const active = !!count;
+  const active = !!count || !!set;
   return (
     <Pressable
       accessibilityRole="button"
@@ -204,7 +207,7 @@ export function DropdownButton({
       ) : (
         label
       )}
-      {active ? (
+      {count ? (
         <View
           style={{
             minWidth: 16,

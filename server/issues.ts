@@ -6,11 +6,20 @@ import { URLSearchParams } from "node:url";
 import type {
   getIssueRpc,
   listIssuesRpc,
+  listPlacesRpc,
   matchProjectsRpc,
   searchAttachmentsRpc,
   updateIssueRpc,
 } from "../shared/gitlab";
 import { encodeProject, GlabError, glabApi, toIssue, type GitLabIssue, type GitLabNote } from "./glab";
+import {
+  hasPersonFilter,
+  labelRequests,
+  MAX_LABEL_REQUESTS,
+  mergeIssues,
+  personParams,
+  withoutLabels,
+} from "./filter";
 import { parseIssueReference, parseIssueUrl, parseRemoteUrl, type GitLabRemote } from "./remote";
 
 interface GitLabLabel {
@@ -178,57 +187,153 @@ export async function listIssues(
   }
 }
 
+const usernames = new Map<string, Promise<string>>();
+
+/** The logged-in username on `host`, asked once per daemon run. */
+function currentUsername(host: string, settings: ResolvedSettings): Promise<string> {
+  let username = usernames.get(host);
+  if (!username) {
+    username = glabApi<{ username: string }>(host, "user", settings.glabPath).then(
+      (user) => user.username,
+    );
+    username.catch(() => usernames.delete(host));
+    usernames.set(host, username);
+  }
+  return username;
+}
+
+function toLabels(labels: GitLabLabel[]) {
+  return labels.map((label) => ({
+    name: label.name,
+    color: label.color ?? null,
+    priority: label.priority ?? null,
+  }));
+}
+
 async function fetchIssues(
-  input: RpcInput<typeof listIssuesRpc>,
+  { directory, filter, perPage }: RpcInput<typeof listIssuesRpc>,
   settings: ResolvedSettings,
 ): Promise<RpcOutput<typeof listIssuesRpc>> {
-  const common = {
-    state: input.state === "all" ? undefined : input.state,
-    search: input.search.trim(),
-    order_by: "updated_at",
-    sort: "desc",
-    per_page: input.perPage ?? PAGE_SIZE,
-    with_labels_details: "true",
-    labels: input.labels?.length ? input.labels.join(",") : undefined,
-  };
+  const remote = directory ? await readRemote(directory) : null;
+  const host = remote?.host ?? settings.host;
+  const home = remote ? `${remote.host}/${remote.path}` : null;
+  const limit = perPage ?? PAGE_SIZE;
 
-  if (input.directory) {
-    const remote = await readRemote(input.directory);
-    const project = `projects/${encodeProject(remote.path)}`;
-    const endpoint = `${project}/issues?${query({ ...common, scope: input.scope })}`;
-    const [raw, labels] = await Promise.all([
-      glabApi<GitLabIssue[]>(remote.host, endpoint, settings.glabPath),
-      // The filter still works from the issues' own labels when this fails.
-      glabApi<GitLabLabel[]>(
-        remote.host,
-        `${project}/labels?${query({ per_page: 100, include_ancestor_groups: "true" })}`,
-        settings.glabPath,
-      ).catch(() => []),
-    ]);
+  // Where the issues come from: a group, a project, or every project the user can see.
+  let base: string | null = null;
+  let project: string | null = null;
+  let group: string | null = null;
+  if (filter.where?.kind === "group") {
+    group = filter.where.path;
+    base = `groups/${encodeProject(group)}`;
+  } else if (filter.where?.kind === "project" || remote) {
+    project = filter.where?.path ?? remote!.path;
+    base = `projects/${encodeProject(project)}`;
+  }
+
+  if (!base && !hasPersonFilter(filter)) {
     return {
-      status: "ok",
-      host: remote.host,
-      project: remote.path,
-      issues: raw.map((issue) => toIssue(remote.host, issue)),
-      labels: labels.map((label) => ({
-        name: label.name,
-        color: label.color ?? null,
-        priority: label.priority ?? null,
-      })),
+      status: "needs_scope",
+      host,
+      message: "Pick a group or project in “In”, or set Assignee or Author.",
     };
   }
 
-  // Instance-wide "all" would list every visible issue on the instance; keep it to the user's issues.
-  const scope = input.scope === "all" ? "assigned_to_me" : input.scope;
-  const endpoint = `issues?${query({ ...common, scope })}`;
-  const raw = await glabApi<GitLabIssue[]>(settings.host, endpoint, settings.glabPath);
+  const needsMe = filter.assignee === "me" || filter.author === "me";
+  const me = needsMe ? await currentUsername(host, settings) : null;
+  const labelSets = labelRequests(filter.labels);
+  if (labelSets.length > MAX_LABEL_REQUESTS) {
+    return {
+      status: "error",
+      message: `Too many label combinations (${labelSets.length}). Pick fewer labels of one scope.`,
+    };
+  }
+  const common = {
+    // The instance-wide list only filters by person with scope=all.
+    scope: base ? undefined : "all",
+    state: filter.state === "all" ? undefined : filter.state,
+    search: filter.search.trim(),
+    order_by: filter.sort === "created" ? "created_at" : "updated_at",
+    sort: "desc",
+    per_page: limit,
+    with_labels_details: "true",
+    "not[labels]": filter.notLabels.length ? filter.notLabels.join(",") : undefined,
+    ...personParams(filter, me),
+  };
+  const endpoint = base ? `${base}/issues` : "issues";
+
+  const [lists, labels] = await Promise.all([
+    Promise.all(
+      labelSets.map((set) =>
+        glabApi<GitLabIssue[]>(
+          host,
+          `${endpoint}?${query({ ...common, labels: set.length ? set.join(",") : undefined })}`,
+          settings.glabPath,
+        ),
+      ),
+    ),
+    // The filter still works from the issues' own labels when this fails.
+    base
+      ? glabApi<GitLabLabel[]>(
+          host,
+          `${base}/labels?${query(
+            group
+              ? { per_page: 100, include_ancestor_groups: "true", include_descendant_groups: "true" }
+              : { per_page: 100, include_ancestor_groups: "true" },
+          )}`,
+          settings.glabPath,
+        ).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const issues = lists.map((list) => list.map((issue) => toIssue(host, issue)));
   return {
     status: "ok",
-    host: settings.host,
-    project: null,
-    issues: raw.map((issue) => toIssue(settings.host, issue)),
-    labels: [],
+    host,
+    project,
+    group,
+    home,
+    issues: withoutLabels(mergeIssues(issues, filter.sort, limit), filter.notLabels),
+    labels: toLabels(labels),
   };
+}
+
+/** Groups the user belongs to and their recent projects, for the "In" menu. */
+export async function listPlaces(
+  { directory, search }: RpcInput<typeof listPlacesRpc>,
+  settings: ResolvedSettings,
+): Promise<RpcOutput<typeof listPlacesRpc>> {
+  try {
+    const host = directory ? (await readRemote(directory)).host : settings.host;
+    const text = search.trim();
+    const [groups, projects] = await Promise.all([
+      glabApi<{ full_path: string; full_name: string }[]>(
+        host,
+        `groups?${query({ min_access_level: 10, per_page: 50, order_by: "path", search: text })}`,
+        settings.glabPath,
+      ),
+      glabApi<{ path_with_namespace: string; name_with_namespace: string }[]>(
+        host,
+        `projects?${query({
+          membership: "true",
+          simple: "true",
+          order_by: "last_activity_at",
+          per_page: 20,
+          search: text,
+        })}`,
+        settings.glabPath,
+      ),
+    ]);
+    return {
+      status: "ok",
+      groups: groups.map((entry) => ({ path: entry.full_path, name: entry.full_name })),
+      projects: projects.map((entry) => ({
+        path: entry.path_with_namespace,
+        name: entry.name_with_namespace,
+      })),
+    };
+  } catch (error) {
+    return { status: "error", message: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 export async function searchAttachments(

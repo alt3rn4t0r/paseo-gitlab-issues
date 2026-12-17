@@ -143,6 +143,7 @@ export interface GitLabIssue {
   author: GitLabUser | null;
   assignees: GitLabUser[] | null;
   updated_at: string;
+  created_at?: string;
   user_notes_count?: number;
   web_url: string;
   references?: { full?: string };
@@ -193,6 +194,7 @@ export function toIssue(host: string, raw: GitLabIssue): Issue {
     author,
     assignees,
     updatedAt: raw.updated_at,
+    createdAt: raw.created_at ?? "",
     comments: raw.user_notes_count ?? 0,
     webUrl: raw.web_url,
     description,

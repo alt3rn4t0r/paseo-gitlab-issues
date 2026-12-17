@@ -24,6 +24,58 @@ export const BoardPrefsSchema = z.object({
 });
 export type BoardPrefs = z.infer<typeof BoardPrefsSchema>;
 
+export const StateSchema = z.enum(["opened", "closed", "all"]);
+export type IssueState = z.infer<typeof StateSchema>;
+
+/** Where issues come from. Null = the workspace's project, or "All my projects" outside one. */
+export const WhereSchema = z.object({
+  kind: z.enum(["group", "project"]),
+  /** Full path, e.g. "acme" or "acme/web". */
+  path: z.string().min(1),
+});
+export type Where = z.infer<typeof WhereSchema>;
+
+/**
+ * A person filter. "any" = no filter, "me" = the logged-in user, "@name" = that user.
+ * Assignee only: "none" = unassigned, "some" = anyone assigned.
+ */
+export const PersonSchema = z.string().regex(/^(any|me|none|some|@[\w.-]+)$/);
+export type Person = z.infer<typeof PersonSchema>;
+
+export const SortSchema = z.enum(["updated", "created"]);
+export type Sort = z.infer<typeof SortSchema>;
+
+/** Everything above the list. Saved views store one of these. */
+export const FilterSchema = z.object({
+  where: WhereSchema.nullable().default(null),
+  assignee: PersonSchema.default("any"),
+  author: PersonSchema.default("any"),
+  /** Issues carry all of them; two labels of one scope mean either. */
+  labels: z.array(z.string()).default([]),
+  /** Issues carry none of them. */
+  notLabels: z.array(z.string()).default([]),
+  state: StateSchema.default("opened"),
+  search: z.string().default(""),
+  sort: SortSchema.default("updated"),
+});
+export type Filter = z.infer<typeof FilterSchema>;
+
+export const SavedViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  filter: FilterSchema,
+  /** List or board, columns and lanes when the view was saved. */
+  board: BoardPrefsSchema.optional(),
+});
+export type SavedView = z.infer<typeof SavedViewSchema>;
+
+export const ViewSetSchema = z.object({
+  views: z.array(SavedViewSchema).default([]),
+  /** View opened first: a saved view's id or a built-in one ("builtin:…"). */
+  defaultId: z.string().nullable().default(null),
+});
+export type ViewSet = z.infer<typeof ViewSetSchema>;
+
 export const gitlabSettings = defineSettings({
   id: "gitlab",
   scope: "host",
@@ -35,14 +87,10 @@ export const gitlabSettings = defineSettings({
     glabPath: z.string().default(""),
     /** Board choices per list ("my" or "host/project"): view, column grouping and swimlanes. */
     board: z.record(z.string(), BoardPrefsSchema).default({}),
+    /** Saved views per list, keyed like `board`. */
+    views: z.record(z.string(), ViewSetSchema).default({}),
   }),
 });
-
-export const ScopeSchema = z.enum(["assigned_to_me", "created_by_me", "all"]);
-export type Scope = z.infer<typeof ScopeSchema>;
-
-export const StateSchema = z.enum(["opened", "closed", "all"]);
-export type IssueState = z.infer<typeof StateSchema>;
 
 export const LabelSchema = z.object({
   name: z.string(),
@@ -67,6 +115,7 @@ export const IssueSchema = z.object({
   author: z.string().nullable(),
   assignees: z.array(z.string()),
   updatedAt: z.string(),
+  createdAt: z.string().default(""),
   /** Number of user comments. */
   comments: z.number().default(0),
   webUrl: z.string(),
@@ -81,11 +130,7 @@ export const listIssuesRpc = defineRpc({
   input: z.object({
     /** Workspace directory. When set, issues come from that repository's GitLab project. */
     directory: z.string().optional(),
-    scope: ScopeSchema,
-    state: StateSchema,
-    search: z.string(),
-    /** Only issues that carry every one of these labels. */
-    labels: z.array(z.string()).optional(),
+    filter: FilterSchema,
     /** Page size; the board asks for more than the list. GitLab caps it at 100. */
     perPage: z.number().int().min(1).max(100).optional(),
   }),
@@ -93,12 +138,18 @@ export const listIssuesRpc = defineRpc({
     z.object({
       status: z.literal("ok"),
       host: z.string(),
-      /** Project path when listing a workspace's project, null for "My issues". */
+      /** Project path when the list is one project, else null. */
       project: z.string().nullable(),
+      /** Group path when the list is a group, else null. */
+      group: z.string().nullable().default(null),
+      /** "host/path" of the workspace's own project; null outside a workspace. Keys saved views. */
+      home: z.string().nullable().default(null),
       issues: z.array(IssueSchema),
-      /** The project's labels for the filter; empty for "My issues", which spans projects. */
+      /** The project's or group's labels for the filter; empty for "All my projects". */
       labels: z.array(LabelSchema),
     }),
+    /** "All my projects" without a person filter would list the whole instance. */
+    z.object({ status: z.literal("needs_scope"), host: z.string(), message: z.string() }),
     /** glab has no valid login for this host. */
     z.object({ status: z.literal("needs_login"), host: z.string(), message: z.string() }),
     /** glab is not installed or not found. */
@@ -203,4 +254,18 @@ export const issueAttachments = defineAttachmentSource({
   pickerTitle: "Attach GitLab issue",
   searchPlaceholder: "Search your issues, or paste an issue URL",
   search: searchAttachmentsRpc,
+});
+
+/** Groups and recent projects for the "In" menu. */
+export const listPlacesRpc = defineRpc({
+  name: "gitlab.places.list",
+  input: z.object({ directory: z.string().optional(), search: z.string() }),
+  output: z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("ok"),
+      groups: z.array(z.object({ path: z.string(), name: z.string() })),
+      projects: z.array(z.object({ path: z.string(), name: z.string() })),
+    }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
 });

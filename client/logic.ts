@@ -2,7 +2,17 @@
  * Pure helpers of the client: no React, React Native or Paseo client imports, so Node tests can
  * import this file directly.
  */
-import type { Comment, DimensionId, Issue, IssuePatch, Label } from "../shared/gitlab";
+import type {
+  Comment,
+  DimensionId,
+  Filter,
+  Issue,
+  IssuePatch,
+  Label,
+  Person,
+  SavedView,
+  ViewSet,
+} from "../shared/gitlab";
 
 /** The fields of a Paseo provider snapshot entry this plugin reads. */
 export interface ProviderEntry {
@@ -181,13 +191,56 @@ export function labelScope(name: string): string | null {
 }
 
 /**
- * Adds or removes a label from the filter. GitLab allows one label per scope on an issue, so
- * picking "type::bug" replaces "type::feature" instead of filtering for both.
+ * Clicking a label: include it, or drop it when already included. Labels of one scope add up to
+ * "either", since an issue carries only one of them. An excluded label becomes included.
  */
-export function toggleLabel(selected: readonly string[], name: string): string[] {
-  if (selected.includes(name)) return selected.filter((entry) => entry !== name);
-  const scope = labelScope(name);
-  return [...selected.filter((entry) => scope === null || labelScope(entry) !== scope), name];
+export function toggleLabel(
+  filter: Pick<Filter, "labels" | "notLabels">,
+  name: string,
+): Pick<Filter, "labels" | "notLabels"> {
+  const notLabels = filter.notLabels.filter((entry) => entry !== name);
+  const labels = filter.labels.includes(name)
+    ? filter.labels.filter((entry) => entry !== name)
+    : [...filter.labels, name];
+  return { labels, notLabels };
+}
+
+/** The "−" of a label: exclude it, or drop the exclusion. An included label becomes excluded. */
+export function toggleExcluded(
+  filter: Pick<Filter, "labels" | "notLabels">,
+  name: string,
+): Pick<Filter, "labels" | "notLabels"> {
+  const labels = filter.labels.filter((entry) => entry !== name);
+  const notLabels = filter.notLabels.includes(name)
+    ? filter.notLabels.filter((entry) => entry !== name)
+    : [...filter.notLabels, name];
+  return { labels, notLabels };
+}
+
+export interface LabelChip {
+  /** Labels in the chip: one, or several of one scope meaning "either". */
+  names: string[];
+  /** "priority::high or ::critical", "type::bug", "needs-design". */
+  text: string;
+}
+
+/** Active label filters as chips: one per unscoped label, one per scope. */
+export function labelChips(labels: readonly string[]): LabelChip[] {
+  const chips: LabelChip[] = [];
+  const byScope = new Map<string, LabelChip>();
+  for (const name of labels) {
+    const scope = labelScope(name);
+    const chip = scope === null ? undefined : byScope.get(scope);
+    if (chip && scope !== null) {
+      chip.names.push(name);
+      chip.text += ` or ::${name.slice(scope.length + 2)}`;
+      continue;
+    }
+    const next = { names: [name], text: name };
+    chips.push(next);
+    if (scope !== null) byScope.set(scope, next);
+  }
+  return chips;
 }
 
 /** Every label once, by name; a known color wins over null. */
@@ -209,6 +262,7 @@ export interface LabelOption {
   /** Issues in the current list that carry the label. */
   count: number;
   selected: boolean;
+  excluded: boolean;
 }
 
 export interface LabelGroup {
@@ -226,6 +280,7 @@ export function groupLabels(
   issues: readonly { labels: readonly Label[] }[],
   selected: readonly string[],
   query = "",
+  excluded: readonly string[] = [],
 ): LabelGroup[] {
   const counts = new Map<string, number>();
   for (const issue of issues) {
@@ -242,6 +297,7 @@ export function groupLabels(
       short: scope === null ? label.name : label.name.slice(scope.length + 2),
       count: counts.get(label.name) ?? 0,
       selected: selected.includes(label.name),
+      excluded: excluded.includes(label.name),
     });
     groups.set(scope, options);
   }
@@ -590,4 +646,149 @@ export function priorityOf(issue: { labels: readonly Label[] }): Priority | null
 /** "Moved #142 to In review" — the line of the undo bar. */
 export function describeMove(issue: Issue, column: string): string {
   return `Moved #${issue.iid} to ${column}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filters and saved views
+
+export const EMPTY_FILTER: Filter = {
+  where: null,
+  assignee: "any",
+  author: "any",
+  labels: [],
+  notLabels: [],
+  state: "opened",
+  search: "",
+  sort: "updated",
+};
+
+/** Tabs every list has. Ids start with "builtin:" and cannot be renamed or deleted. */
+export function builtinViews(inWorkspace: boolean): SavedView[] {
+  const views: SavedView[] = [
+    { id: "builtin:assigned", name: "Assigned to me", filter: { ...EMPTY_FILTER, assignee: "me" } },
+    { id: "builtin:created", name: "Created by me", filter: { ...EMPTY_FILTER, author: "me" } },
+  ];
+  // Outside a workspace, "everything" needs a group: the user saves such views themselves.
+  return inWorkspace
+    ? [{ id: "builtin:all", name: "All issues", filter: EMPTY_FILTER }, ...views]
+    : views;
+}
+
+export function isBuiltin(id: string): boolean {
+  return id.startsWith("builtin:");
+}
+
+function sorted(list: readonly string[]): string[] {
+  return [...list].sort();
+}
+
+/** Same filter, ignoring label order and search whitespace. */
+export function sameFilter(a: Filter, b: Filter): boolean {
+  return (
+    (a.where?.kind ?? null) === (b.where?.kind ?? null) &&
+    (a.where?.path ?? null) === (b.where?.path ?? null) &&
+    a.assignee === b.assignee &&
+    a.author === b.author &&
+    a.state === b.state &&
+    a.sort === b.sort &&
+    a.search.trim() === b.search.trim() &&
+    sorted(a.labels).join("\n") === sorted(b.labels).join("\n") &&
+    sorted(a.notLabels).join("\n") === sorted(b.notLabels).join("\n")
+  );
+}
+
+/** "Me", "Unassigned", "@petra"… for dropdowns and summaries. */
+export function personTitle(person: Person, role: "assignee" | "author"): string {
+  if (person === "any") return "Anyone";
+  if (person === "me") return "Me";
+  if (person === "none") return "Unassigned";
+  if (person === "some") return role === "assignee" ? "Anyone assigned" : "Anyone";
+  return person;
+}
+
+export interface PersonOption {
+  username: string;
+  /** Loaded issues where the person has this role. */
+  count: number;
+}
+
+/** People seen as assignee or author in the loaded issues, most issues first. */
+export function peopleIn(
+  issues: readonly Pick<Issue, "assignees" | "author">[],
+  role: "assignee" | "author",
+  query = "",
+): PersonOption[] {
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    const names = role === "assignee" ? issue.assignees : issue.author ? [issue.author] : [];
+    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const needle = query.trim().replace(/^@/, "").toLowerCase();
+  return [...counts.entries()]
+    .filter(([name]) => !needle || name.toLowerCase().includes(needle))
+    .map(([username, count]) => ({ username, count }))
+    .sort((a, b) => b.count - a.count || a.username.localeCompare(b.username));
+}
+
+/** A typed username the person menu can offer: "@petra" or "petra" → "@petra"; else null. */
+export function typedPerson(query: string): Person | null {
+  const name = query.trim().replace(/^@/, "");
+  return /^[\w.-]+$/.test(name) ? `@${name}` : null;
+}
+
+/** "In" dropdown title. */
+export function whereTitle(where: Filter["where"], inWorkspace: boolean): string {
+  if (!where) return inWorkspace ? "This project" : "All my projects";
+  return where.kind === "group" ? `${where.path}/` : where.path;
+}
+
+/** Lines of the save dialog that say what a view keeps. */
+export function filterSummary(filter: Filter, inWorkspace: boolean): string[] {
+  const state = { opened: "Open", closed: "Closed", all: "Open and closed" }[filter.state];
+  const lines = [
+    `In ${whereTitle(filter.where, inWorkspace)} · ${state} · sorted by ${filter.sort}`,
+    `Assignee ${personTitle(filter.assignee, "assignee")} · Author ${personTitle(filter.author, "author")}`,
+  ];
+  const labels = [
+    ...labelChips(filter.labels).map((chip) => chip.text),
+    ...filter.notLabels.map((name) => `not ${name}`),
+  ];
+  if (labels.length) lines.push(`Labels ${labels.join(", ")}`);
+  if (filter.search.trim()) lines.push(`Search "${filter.search.trim()}"`);
+  return lines;
+}
+
+/** Saved views of one list with a view added, replaced by id, renamed, moved or removed. */
+export function upsertView(set: ViewSet, view: SavedView): ViewSet {
+  const exists = set.views.some((entry) => entry.id === view.id);
+  return {
+    ...set,
+    views: exists
+      ? set.views.map((entry) => (entry.id === view.id ? view : entry))
+      : [...set.views, view],
+  };
+}
+
+export function removeView(set: ViewSet, id: string): ViewSet {
+  return {
+    views: set.views.filter((entry) => entry.id !== id),
+    defaultId: set.defaultId === id ? null : set.defaultId,
+  };
+}
+
+export function moveView(set: ViewSet, id: string, by: -1 | 1): ViewSet {
+  const index = set.views.findIndex((entry) => entry.id === id);
+  const target = index + by;
+  if (index < 0 || target < 0 || target >= set.views.length) return set;
+  const views = [...set.views];
+  [views[index], views[target]] = [views[target], views[index]];
+  return { ...set, views };
+}
+
+/** A unique view name: "Bugs", then "Bugs 2", "Bugs 3"… */
+export function uniqueName(name: string, views: readonly SavedView[]): string {
+  const base = name.trim() || "Untitled view";
+  const taken = new Set(views.map((view) => view.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
 }

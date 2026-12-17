@@ -94,6 +94,18 @@
   - agent on card = agent titled `<reference>: …` by the send dialog
   - view, columns and lanes saved per project in plugin settings
   - left out of v1: WIP limits, keyboard J/K
+- **Filters v2 and saved views** — maintainer, 2026-12-17
+  - Approved from `mockups/filters.html` (not committed)
+  - Problem: "All issues" fell back to assigned outside a workspace
+  - "In": this project / all my projects / group / project
+  - all my projects + nobody named → hint, no request
+  - Assignee + Author replace the scope dropdown
+  - labels: include, exclude (−), one scope = either
+  - "either" = one request per value, max 6
+  - saved views = tabs, per list in plugin settings
+  - built-in tabs: All issues (workspace), Assigned, Created
+  - view keeps filters and board layout
+  - people menu: from loaded issues, or typed username
 - **ADE research** (Conductor, VS Code GitLab Workflow, Superset), 2026-12-07
   - Common: list in the sidebar, "start work from issue"
   - A detail panel beside the chat exists nowhere else

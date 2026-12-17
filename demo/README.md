@@ -5,6 +5,9 @@
 - Real issues do not belong in the listing
 - `demo/glab` = a fake `glab`
   - supports `--version` and `api --hostname H ENDPOINT`
+  - lists: `issues`, `projects/…/issues`, `groups/acme/issues`
+  - filters: assignee, author, labels, `not[labels]`
+  - `groups` and `projects` for the "In" menu
   - writes: `--method PUT --raw-field k=v` on an issue
   - fixtures live in the script
   - writes go to `/tmp/paseo-demo/glab-state.json`
@@ -49,6 +52,12 @@
      - symptom: plugin icons missing, console "Lucide icons failed to load"
      - fix: open `/?v=<anything>` to bypass the cache
    - plugin settings file is deleted by `paseo plugin remove`
+   - plugin installed from a deleted worktree → status `failed` (2026-12-17)
+     - fix: `paseo plugin remove`, write settings again, install from this worktree
+     - `glabPath` in settings points into the worktree too
+   - plugin screens stay in the DOM when hidden (2026-12-17)
+     - `browser_evaluate` clicks may hit the hidden copy
+     - use `browser_snapshot` refs, or filter by `offsetParent`
    - agent's background `http.server` dies after 30 min
      - start it with the max timeout (2 h)
      - restart it once Honza is back

@@ -4,8 +4,11 @@ Read your GitLab issues inside Paseo, move them across a board and hand them to 
 
 ## How it works
 
-1. Open **GitLab issues** in the sidebar. You see the issues assigned to you or created by you.
-   - Narrow the list with **Labels**, or click a label on an issue. Scoped labels such as `priority::high` are grouped, one per scope.
+1. Open **GitLab issues** in the sidebar. You see the issues assigned to you; tabs switch to other views.
+   - **In** picks where issues come from: this project, a group, or another project. Pick a group to see everyone's issues, not just yours.
+   - **Assignee** and **Author**: anyone, you, unassigned, or a person.
+   - **Labels**: click to include, **−** to exclude. Two labels of one scope, such as `priority::high` and `priority::critical`, mean either.
+   - **Save view** keeps the filters as a tab. A tab can open by default.
 2. Click an issue. It opens beside the list with its labels, milestone, description and comments.
 3. Click **Send to agent…** and choose where the issue goes:
    - **New agent** starts a fresh agent. Pick the project, where it works (this workspace, a new worktree or the project folder), the model, the thinking level and the permission mode.
