@@ -13,6 +13,8 @@
   - after merge: `paseo plugin remove gitlab-issues-dev`
 - The plugin stores no token; it uses the `glab` login
 - Checks: `npm run typecheck`, `npm test`
+  - new worktree: `npm ci` first
+  - without it: "tsc: command not found"
 - Pure client logic → `client/logic.ts`
   - no React or Paseo imports
   - Node tests cannot load `.tsx`
@@ -45,6 +47,8 @@
   - 0.2.0 = #4800 · 0.1.0 = #4312
   - approval took ~4 h (0.3.0), ~1 h (0.2.0)
   - order: bump PR → merge → annotated tag `vX.Y.Z` → form
+  - `gh pr merge` in a worktree: "main is already used" = harmless
+    - merge went through, check `gh pr view`
   - toolbar or tabs changed → check promo images
     - 0.5.0 shipped with the old toolbar on the cover
   - no GitHub releases, tags only
