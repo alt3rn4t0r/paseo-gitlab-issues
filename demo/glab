@@ -86,7 +86,7 @@ def issue_json(i, detailed):
       "description": i["d"],
       "labels": [{"name": n, "color": LABELS[n][0]} for n in i["l"]] if detailed else list(i["l"]),
       "milestone": {"title": i["m"]} if i["m"] else None,
-      "author": user(i["au"]), "assignees": [user(x) for x in i["a"]], "updated_at": i["u"],
+      "author": user(i["au"]), "assignees": [user(x) for x in i["a"]], "updated_at": i["u"], "created_at": i["u"],
       "user_notes_count": len(i["notes"]),
       "web_url": f"https://gitlab.com/{pid}/-/issues/{i['iid']}",
       "references": {"full": f"{pid}#{i['iid']}"},
@@ -145,6 +145,12 @@ def main(argv):
         if s: items = [i for i in items if s in i["t"].lower()]
         if q.get("scope") == "created_by_me": items = [i for i in items if i["au"] == "jan"]
         if q.get("scope") == "assigned_to_me": items = [i for i in items if "jan" in i["a"]]
+        if q.get("assignee_username"): items = [i for i in items if q["assignee_username"] in i["a"]]
+        if q.get("assignee_id") == "None": items = [i for i in items if not i["a"]]
+        if q.get("assignee_id") == "Any": items = [i for i in items if i["a"]]
+        if q.get("author_username"): items = [i for i in items if i["au"] == q["author_username"]]
+        unwanted = [n for n in q.get("not[labels]", "").split(",") if n]
+        if unwanted: items = [i for i in items if not any(n in i["l"] for n in unwanted)]
         wanted = [n for n in q.get("labels", "").split(",") if n]
         if wanted: items = [i for i in items if all(n in i["l"] for n in wanted)]
         items = sorted(items, key=lambda i: i["u"], reverse=True)
@@ -156,6 +162,16 @@ def main(argv):
     if parts == ["users"]:
         name = q.get("username", "")
         print(json.dumps([user(name)] if name in USERS else [])); return
+    if parts == ["groups"]:
+        print(json.dumps([{"full_path": "acme", "full_name": "Acme"}])); return
+    if parts == ["projects"]:
+        print(json.dumps([{"path_with_namespace": p, "name_with_namespace": p.replace("/", " / ")}
+                          for p in ("acme/storefront", "acme/payments-api")])); return
+    if parts[0] == "groups" and len(parts) == 3:
+        group = urllib.parse.unquote(parts[1])
+        if parts[2] == "labels":
+            print(json.dumps([{"name": n, "color": c, "priority": p} for n, (c, p) in LABELS.items()])); return
+        print(json.dumps(listing([i for i in issues if i["p"].startswith(group + "/")]))); return
     if parts == ["issues"]:
         print(json.dumps(listing(issues))); return
     if parts[0] == "projects":

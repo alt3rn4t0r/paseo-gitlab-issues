@@ -15,25 +15,51 @@ import {
   updateIssueRpc,
   type BoardPrefs,
   type DimensionId,
+  type Filter,
   type Issue,
   type IssuePatch,
   type IssueState,
   type Label,
-  type Scope,
+  type SavedView,
+  type Sort,
   type View as ViewMode,
+  type ViewSet,
 } from "../shared/gitlab";
 import { Board, type BoardMove } from "./board";
 import { issueQueryKey } from "./issue-detail";
 import {
+  LabelMenu,
+  MenuPanel,
+  MenuRow,
+  PersonMenu,
+  SaveViewPanel,
+  TextButton,
+  useDebounced,
+  ViewMenu,
+  ViewTabs,
+  WhereMenu,
+} from "./filter-menus";
+import {
   applyPatch,
   boardDimensions,
+  builtinViews,
   dimensionTitle,
-  groupLabels,
+  filterSummary,
   invertPatch,
+  isBuiltin,
   keepLabelColors,
+  labelChips,
   mergeLabels,
+  moveView,
+  personTitle,
   pickColumns,
+  removeView,
+  sameFilter,
+  toggleExcluded,
   toggleLabel,
+  uniqueName,
+  upsertView,
+  whereTitle,
 } from "./logic";
 import { LoginForm } from "./login-form";
 import {
@@ -74,7 +100,16 @@ interface IssueListProps extends PluginHostProps {
   onViewChange?: (view: ViewMode) => void;
 }
 
-type Menu = "scope" | "labels" | "columns" | "lanes";
+type Menu =
+  | "where"
+  | "assignee"
+  | "author"
+  | "labels"
+  | "sort"
+  | "columns"
+  | "lanes"
+  | "save"
+  | "view";
 
 interface Undo {
   text: string;
@@ -83,27 +118,18 @@ interface Undo {
   patch: IssuePatch;
 }
 
-const SCOPES: { value: Scope; label: string }[] = [
-  { value: "assigned_to_me", label: "Assigned to me" },
-  { value: "created_by_me", label: "Created by me" },
-  // Not just "All": it sits next to the Open / Closed / All switch.
-  { value: "all", label: "All issues" },
-];
-
 const STATES: { value: IssueState; label: string }[] = [
   { value: "opened", label: "Open" },
   { value: "closed", label: "Closed" },
   { value: "all", label: "All" },
 ];
 
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "updated", label: "Updated" },
+  { value: "created", label: "Created" },
+];
+
+const EMPTY_SET: ViewSet = { views: [], defaultId: null };
 
 export function IssueList({
   theme,
@@ -118,20 +144,26 @@ export function IssueList({
   const listIssues = useRpc(listIssuesRpc);
   const updateIssue = useRpc(updateIssueRpc);
   const toast = useToast();
-  const [scope, setScope] = useState<Scope>(directory ? "all" : "assigned_to_me");
-  const [state, setState] = useState<IssueState>("opened");
+  const builtins = useMemo(() => builtinViews(!!directory), [directory]);
+  const [activeId, setActiveId] = useState(builtins[0].id);
+  // Search is typed here and debounced into the query; the rest of the filter applies at once.
+  const [filter, setFilter] = useState<Omit<Filter, "search">>(builtins[0].filter);
   const [searchText, setSearchText] = useState("");
   const search = useDebounced(searchText, 350);
-  const [labels, setLabels] = useState<string[]>([]);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const update = (change: Partial<Filter>) => setFilter((current) => ({ ...current, ...change }));
+  const current: Filter = useMemo(() => ({ ...filter, search: searchText }), [filter, searchText]);
+  const labels = filter.labels;
+  const state = filter.state;
 
+  const request: Filter = useMemo(() => ({ ...filter, search }), [filter, search]);
   const queryKey = useMemo(
-    () => ["gitlab-issues", directory ?? null, scope, state, search, labels] as const,
-    [directory, scope, state, search, labels],
+    () => ["gitlab-issues", directory ?? null, request] as const,
+    [directory, request],
   );
   const issues = useQuery({
     queryKey,
-    queryFn: () => listIssues({ directory, scope, state, search, labels, perPage: PAGE_SIZE }),
+    queryFn: () => listIssues({ directory, filter: request, perPage: PAGE_SIZE }),
     staleTime: 30_000,
     // Keep the current list on screen while a new filter or search loads.
     placeholderData: keepPreviousData,
@@ -161,8 +193,12 @@ export function IssueList({
     [seenLabels],
   );
 
-  // ---- board choices, saved per project ("my" for My issues) ---------------------------------
-  const prefsKey = directory ? (data?.project ? `${data.host}/${data.project}` : null) : "my";
+  // ---- board choices and saved views, per project ("my" for My issues) -----------------------
+  const [home, setHome] = useState<string | null>(null);
+  useEffect(() => {
+    if (data?.home) setHome(data.home);
+  }, [data?.home]);
+  const prefsKey = directory ? home : "my";
   const saved =
     settings.status === "ready" && prefsKey ? settings.values.board[prefsKey] : undefined;
   const [localPrefs, setLocalPrefs] = useState<{ key: string | null; prefs: BoardPrefs } | null>(
@@ -186,6 +222,61 @@ export function IssueList({
   useEffect(() => {
     onViewChange?.(view);
   }, [view, onViewChange]);
+
+  const [localViews, setLocalViews] = useState<{ key: string | null; set: ViewSet } | null>(null);
+  const savedViews =
+    settings.status === "ready" && prefsKey ? settings.values.views[prefsKey] : undefined;
+  const viewSet =
+    localViews && localViews.key === prefsKey ? localViews.set : (savedViews ?? EMPTY_SET);
+  const allViews = useMemo(() => [...builtins, ...viewSet.views], [builtins, viewSet.views]);
+  const activeView = allViews.find((entry) => entry.id === activeId) ?? builtins[0];
+  const modified = !sameFilter(current, activeView.filter);
+  const saveViews = (next: ViewSet) => {
+    setLocalViews({ key: prefsKey, set: next });
+    if (settings.status === "ready" && prefsKey) {
+      void settings
+        .save(
+          { ...settings.values, views: { ...settings.values.views, [prefsKey]: next } },
+          settings.revision,
+        )
+        .catch(() => toast.error("The view was not saved."));
+    }
+  };
+  const openView = (entry: SavedView) => {
+    setActiveId(entry.id);
+    const { search: viewSearch, ...rest } = entry.filter;
+    setFilter(rest);
+    setSearchText(viewSearch);
+    if (entry.board) setPrefs(entry.board);
+    setMenu(null);
+  };
+  // Open the default view once, as soon as the list knows its key and settings are loaded.
+  const openedDefault = useRef(false);
+  useEffect(() => {
+    if (openedDefault.current || settings.status !== "ready" || !prefsKey) return;
+    openedDefault.current = true;
+    const id = settings.values.views[prefsKey]?.defaultId;
+    const entry = id ? allViews.find((candidate) => candidate.id === id) : undefined;
+    if (entry && entry.id !== activeId) openView(entry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.status, prefsKey]);
+
+  const saveNewView = (name: string, makeDefault: boolean) => {
+    const entry: SavedView = {
+      id: `v${Date.now().toString(36)}`,
+      name: uniqueName(name, allViews),
+      filter: current,
+      board: prefs,
+    };
+    const next = upsertView(viewSet, entry);
+    saveViews(makeDefault ? { ...next, defaultId: entry.id } : next);
+    setActiveId(entry.id);
+    setMenu(null);
+  };
+  const overwriteView = () => {
+    if (isBuiltin(activeView.id)) return;
+    saveViews(upsertView(viewSet, { ...activeView, filter: current, board: prefs }));
+  };
 
   const allLabels = useMemo(
     () => mergeLabels(data?.labels ?? [], seenLabels),
@@ -265,9 +356,10 @@ export function IssueList({
   };
 
   const styles = useMemo(() => createStyles(theme, layout.compact), [theme, layout.compact]);
-  const scopes = directory ? SCOPES : SCOPES.filter((option) => option.value !== "all");
   const toggleMenu = (name: Menu) => setMenu((open) => (open === name ? null : name));
-  const pickLabel = (name: string) => setLabels((selected) => toggleLabel(selected, name));
+  const pickLabel = (name: string) => setFilter((f) => ({ ...f, ...toggleLabel(f, name) }));
+  const excludeLabel = (name: string) => setFilter((f) => ({ ...f, ...toggleExcluded(f, name) }));
+  const clearLabels = () => update({ labels: [], notLabels: [] });
 
   // Filters mean nothing until the user can list issues.
   const showControls =
@@ -275,11 +367,24 @@ export function IssueList({
 
   const count = data ? (data.issues.length >= PAGE_SIZE ? `${PAGE_SIZE}+` : data.issues.length) : null;
   const header = data
-    ? `${data.project ? `${data.project} on ${data.host}` : `My issues on ${data.host}`} · ${count}`
+    ? `${data.project ?? (data.group ? `${data.group}/` : "All my projects")} on ${data.host} · ${count}`
     : null;
+  const viewIndex = viewSet.views.findIndex((entry) => entry.id === activeView.id);
 
   return (
     <View style={styles.root}>
+      {showControls ? (
+        <ViewTabs
+          theme={theme}
+          views={allViews}
+          activeId={activeView.id}
+          defaultId={viewSet.defaultId}
+          modified={modified}
+          onSelect={openView}
+          onMenu={() => toggleMenu("view")}
+          onSave={() => toggleMenu("save")}
+        />
+      ) : null}
       {showControls ? (
         <View style={styles.controls}>
           <View style={styles.row}>
@@ -320,19 +425,53 @@ export function IssueList({
                 setPrefs({ view: next });
               }}
             />
-            <Segmented theme={theme} options={STATES} value={state} onChange={setState} />
+            <Segmented
+              theme={theme}
+              options={STATES}
+              value={state}
+              onChange={(next: IssueState) => update({ state: next })}
+            />
             <DropdownButton
               theme={theme}
-              label={scopes.find((option) => option.value === scope)?.label ?? "Scope"}
-              open={menu === "scope"}
-              onPress={() => toggleMenu("scope")}
+              label={<Labeled theme={theme} name="In" value={whereTitle(filter.where, !!directory)} />}
+              set={!!filter.where}
+              open={menu === "where"}
+              onPress={() => toggleMenu("where")}
+            />
+            <DropdownButton
+              theme={theme}
+              label={
+                <Labeled theme={theme} name="Assignee" value={personTitle(filter.assignee, "assignee")} />
+              }
+              set={filter.assignee !== "any"}
+              open={menu === "assignee"}
+              onPress={() => toggleMenu("assignee")}
+            />
+            <DropdownButton
+              theme={theme}
+              label={<Labeled theme={theme} name="Author" value={personTitle(filter.author, "author")} />}
+              set={filter.author !== "any"}
+              open={menu === "author"}
+              onPress={() => toggleMenu("author")}
             />
             <DropdownButton
               theme={theme}
               label="Labels"
-              count={labels.length}
+              count={labels.length + filter.notLabels.length}
               open={menu === "labels"}
               onPress={() => toggleMenu("labels")}
+            />
+            <DropdownButton
+              theme={theme}
+              label={
+                <Labeled
+                  theme={theme}
+                  name="Sort"
+                  value={SORTS.find((option) => option.value === filter.sort)?.label ?? "Updated"}
+                />
+              }
+              open={menu === "sort"}
+              onPress={() => toggleMenu("sort")}
             />
             {view === "board" ? (
               <>
@@ -383,48 +522,139 @@ export function IssueList({
               </Text>
             </View>
           ) : null}
-          {menu === "scope" ? (
-            <View style={styles.menu}>
-              {scopes.map((option) => (
+          {menu === "where" ? (
+            <WhereMenu
+              theme={theme}
+              directory={directory}
+              where={filter.where}
+              onPick={(where) => {
+                update({ where });
+                setMenu(null);
+              }}
+            />
+          ) : null}
+          {menu === "assignee" || menu === "author" ? (
+            <PersonMenu
+              key={menu}
+              theme={theme}
+              role={menu}
+              value={filter[menu]}
+              issues={data?.issues ?? []}
+              onPick={(person) => {
+                update({ [menu]: person });
+                setMenu(null);
+              }}
+            />
+          ) : null}
+          {menu === "sort" ? (
+            <MenuPanel theme={theme}>
+              {SORTS.map((option) => (
                 <MenuRow
                   key={option.value}
                   theme={theme}
-                  title={option.label}
-                  mark={option.value === scope ? "radio-on" : "radio-off"}
+                  title={`${option.label}, newest first`}
+                  mark={option.value === filter.sort ? "radio-on" : "radio-off"}
                   onPress={() => {
-                    setScope(option.value);
+                    update({ sort: option.value });
                     setMenu(null);
                   }}
                 />
               ))}
-            </View>
+            </MenuPanel>
+          ) : null}
+          {menu === "save" ? (
+            <SaveViewPanel
+              theme={theme}
+              initialName={isBuiltin(activeView.id) ? "" : `${activeView.name} copy`}
+              summary={filterSummary(current, !!directory)}
+              onCancel={() => setMenu(null)}
+              onSave={saveNewView}
+            />
+          ) : null}
+          {menu === "view" ? (
+            <ViewMenu
+              key={activeView.id}
+              theme={theme}
+              view={activeView}
+              isDefault={viewSet.defaultId === activeView.id}
+              canMoveLeft={viewIndex > 0}
+              canMoveRight={viewIndex >= 0 && viewIndex < viewSet.views.length - 1}
+              onRename={(name) => {
+                saveViews(
+                  upsertView(viewSet, {
+                    ...activeView,
+                    name: uniqueName(name, allViews.filter((entry) => entry.id !== activeView.id)),
+                  }),
+                );
+                setMenu(null);
+              }}
+              onDuplicate={() => saveNewView(`${activeView.name} copy`, false)}
+              onToggleDefault={() => {
+                saveViews({
+                  ...viewSet,
+                  defaultId: viewSet.defaultId === activeView.id ? null : activeView.id,
+                });
+                setMenu(null);
+              }}
+              onMove={(by) => saveViews(moveView(viewSet, activeView.id, by))}
+              onDelete={() => {
+                saveViews(removeView(viewSet, activeView.id));
+                openView(builtins[0]);
+              }}
+            />
           ) : null}
           {menu === "labels" ? (
             <LabelMenu
               theme={theme}
               labels={mergeLabels(
-                seenLabels,
-                labels.map((name) => ({ name, color: labelColors.get(name) ?? null })),
+                allLabels,
+                [...labels, ...filter.notLabels].map((name) => ({
+                  name,
+                  color: labelColors.get(name) ?? null,
+                })),
               )}
               issues={data?.issues ?? []}
-              selected={labels}
-              onToggle={pickLabel}
-              onClear={() => setLabels([])}
+              filter={filter}
+              onInclude={pickLabel}
+              onExclude={excludeLabel}
+              onClear={clearLabels}
               onClose={() => setMenu(null)}
             />
-          ) : labels.length ? (
+          ) : null}
+          {(labels.length || filter.notLabels.length || modified) && menu !== "labels" ? (
             <View style={styles.activeRow}>
-              {labels.map((name) => (
+              {labelChips(labels).map((chip) => (
                 <LabelPill
-                  key={name}
+                  key={chip.text}
                   theme={theme}
-                  label={{ name, color: labelColors.get(name) ?? null }}
-                  onRemove={() => pickLabel(name)}
+                  label={{ name: chip.text, color: labelColors.get(chip.names[0]) ?? null }}
+                  onRemove={() =>
+                    update({ labels: labels.filter((name) => !chip.names.includes(name)) })
+                  }
                 />
               ))}
-              <Pressable accessibilityRole="button" onPress={() => setLabels([])}>
-                <Text style={styles.link}>Clear</Text>
-              </Pressable>
+              {filter.notLabels.map((name) => (
+                <LabelPill
+                  key={`not:${name}`}
+                  theme={theme}
+                  label={{ name: `not ${name}`, color: null }}
+                  onRemove={() => excludeLabel(name)}
+                />
+              ))}
+              {labels.length || filter.notLabels.length ? (
+                <TextButton theme={theme} text="Clear" onPress={clearLabels} />
+              ) : null}
+              {modified ? (
+                <>
+                  <View style={{ flex: 1 }} />
+                  <Text style={styles.muted}>Changed</Text>
+                  <TextButton theme={theme} text="Reset" onPress={() => openView(activeView)} />
+                  <TextButton theme={theme} text="Save as new" onPress={() => setMenu("save")} />
+                  {isBuiltin(activeView.id) ? null : (
+                    <TextButton theme={theme} text="Save" strong onPress={overwriteView} />
+                  )}
+                </>
+              ) : null}
             </View>
           ) : null}
           {header ? <Text style={styles.muted}>{header}</Text> : null}
@@ -466,6 +696,11 @@ export function IssueList({
             onPress={() => void openExternalUrl(GLAB_INSTALL_URL)}
           />
         </View>
+      ) : issues.data.status === "needs_scope" ? (
+        <View style={styles.center}>
+          <Text style={styles.muted}>{issues.data.message}</Text>
+          <Chip theme={theme} label="Pick a group or project" onPress={() => setMenu("where")} />
+        </View>
       ) : issues.data.status === "error" ? (
         <View style={styles.center}>
           <Text style={styles.error}>{issues.data.message}</Text>
@@ -473,12 +708,12 @@ export function IssueList({
       ) : issues.data.issues.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.muted}>No issues match.</Text>
-          {labels.length || searchText ? (
+          {labels.length || filter.notLabels.length || searchText ? (
             <Chip
               theme={theme}
               label="Clear filters"
               onPress={() => {
-                setLabels([]);
+                clearLabels();
                 setSearchText("");
               }}
             />
@@ -493,7 +728,7 @@ export function IssueList({
             labels={allLabels}
             columns={columnsBy}
             lanes={lanesBy}
-            multiProject={!directory}
+            multiProject={!data?.project}
             selectedId={selectedId ?? null}
             hostId={host.id}
             navigation={navigation}
@@ -517,7 +752,7 @@ export function IssueList({
               key={issue.id}
               theme={theme}
               issue={issue}
-              showProject={!directory}
+              showProject={!data?.project}
               selected={issue.id === selectedId}
               onPress={() => onOpen(issue)}
               onLabel={pickLabel}
@@ -706,218 +941,12 @@ function createStyles(theme: Theme, compact: boolean) {
   };
 }
 
-type Mark = "radio-on" | "radio-off" | "check-on" | "check-off";
-
-/** A radio dot for one-of choices, a checkbox for any-of choices. */
-function MarkIcon({ theme, mark }: { theme: Theme; mark: Mark }) {
-  const on = mark.endsWith("-on");
-  const radio = mark.startsWith("radio");
+/** "Assignee Me": muted name, then the value. */
+function Labeled({ theme, name, value }: { theme: Theme; name: string; value: string }) {
   return (
-    <View
-      style={{
-        width: 14,
-        height: 14,
-        borderRadius: radio ? 7 : 3,
-        borderWidth: 1,
-        borderColor: on ? theme.colors.accent : theme.colors.border,
-        backgroundColor: on && !radio ? theme.colors.accent : "transparent",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {on && radio ? (
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.accent }} />
-      ) : null}
-      {on && !radio ? <Icon name="Check" size={10} color={theme.colors.accentForeground} /> : null}
-    </View>
-  );
-}
-
-function MenuRow({
-  theme,
-  title,
-  mark,
-  color,
-  count,
-  onPress,
-}: {
-  theme: Theme;
-  title: string;
-  mark: Mark;
-  color?: string | null;
-  count?: number;
-  onPress: () => void;
-}) {
-  const on = mark.endsWith("-on");
-  return (
-    <Pressable
-      accessibilityRole={mark.startsWith("radio") ? "radio" : "checkbox"}
-      accessibilityLabel={title}
-      accessibilityState={{ checked: on }}
-      onPress={onPress}
-      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
-      })}
-    >
-      <MarkIcon theme={theme} mark={mark} />
-      {color !== undefined ? (
-        <View
-          style={{
-            width: 9,
-            height: 9,
-            borderRadius: 5,
-            backgroundColor: color && /^#[0-9a-f]{6}$/i.test(color) ? color : theme.colors.border,
-          }}
-        />
-      ) : null}
-      <Text
-        style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
-      {count ? (
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{count}</Text>
-      ) : null}
-    </Pressable>
-  );
-}
-
-/** Labels grouped by scope; one label per scope, any number of unscoped ones. */
-function LabelMenu({
-  theme,
-  labels,
-  issues,
-  selected,
-  onToggle,
-  onClear,
-  onClose,
-}: {
-  theme: Theme;
-  labels: Label[];
-  issues: Issue[];
-  selected: string[];
-  onToggle: (name: string) => void;
-  onClear: () => void;
-  onClose: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const groups = useMemo(
-    () => groupLabels(labels, issues, selected, query),
-    [labels, issues, selected, query],
-  );
-  const muted = theme.colors.foregroundMuted;
-  return (
-    <View
-      style={{
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        borderRadius: 8,
-        backgroundColor: theme.colors.surface1,
-        overflow: "hidden",
-      }}
-    >
-      <View
-        style={{
-          margin: 8,
-          height: 28,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 8,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          borderRadius: 6,
-          backgroundColor: theme.colors.surface2,
-        }}
-      >
-        <Icon name="Search" size={12} color={muted} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Filter labels"
-          placeholderTextColor={muted}
-          autoCorrect={false}
-          autoCapitalize="none"
-          autoFocus
-          accessibilityLabel="Filter labels"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: 12,
-            color: theme.colors.foreground,
-            paddingVertical: 0,
-            borderWidth: 0,
-            outlineWidth: 0,
-          }}
-        />
-      </View>
-      <ScrollView style={{ maxHeight: 280 }}>
-        {groups.length === 0 ? (
-          <Text style={{ color: muted, fontSize: 12, paddingHorizontal: 10, paddingBottom: 10 }}>
-            {labels.length ? "No labels match." : "No labels on these issues yet."}
-          </Text>
-        ) : (
-          groups.map((group) => (
-            <View key={group.scope ?? ""} style={{ paddingBottom: 4 }}>
-              <Text
-                style={{
-                  color: muted,
-                  fontSize: 11,
-                  paddingHorizontal: 10,
-                  paddingTop: 6,
-                  paddingBottom: 2,
-                }}
-              >
-                {group.scope === null ? "Other" : `${group.scope} · one of`}
-              </Text>
-              {group.options.map((option) => (
-                <MenuRow
-                  key={option.label.name}
-                  theme={theme}
-                  title={option.short}
-                  color={option.label.color}
-                  count={option.count}
-                  mark={
-                    group.scope === null
-                      ? option.selected
-                        ? "check-on"
-                        : "check-off"
-                      : option.selected
-                        ? "radio-on"
-                        : "radio-off"
-                  }
-                  onPress={() => onToggle(option.label.name)}
-                />
-              ))}
-            </View>
-          ))
-        )}
-      </ScrollView>
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          paddingHorizontal: 10,
-          paddingVertical: 7,
-          borderTopWidth: 1,
-          borderTopColor: theme.colors.border,
-        }}
-      >
-        <Pressable accessibilityRole="button" disabled={!selected.length} onPress={onClear}>
-          <Text style={{ color: selected.length ? theme.colors.foreground : muted, fontSize: 12 }}>
-            Clear
-          </Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={onClose}>
-          <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600" }}>Done</Text>
-        </Pressable>
-      </View>
-    </View>
+    <Text style={{ color: theme.colors.foreground, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>
+      <Text style={{ color: theme.colors.foregroundMuted }}>{name} </Text>
+      {value}
+    </Text>
   );
 }

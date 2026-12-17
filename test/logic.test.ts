@@ -6,6 +6,19 @@ import {
   labelScope,
   mergeLabels,
   toggleLabel,
+  toggleExcluded,
+  labelChips,
+  sameFilter,
+  EMPTY_FILTER,
+  builtinViews,
+  isBuiltin,
+  peopleIn,
+  typedPerson,
+  upsertView,
+  moveView,
+  removeView,
+  uniqueName,
+  filterSummary,
   matchesQuery,
   readProviders,
   relativeAgo,
@@ -152,11 +165,83 @@ test("labelScope splits at the last ::", () => {
   assert.equal(labelScope("::odd"), null);
 });
 
-test("toggleLabel keeps one label per scope", () => {
-  assert.deepEqual(toggleLabel([], "type::bug"), ["type::bug"]);
-  assert.deepEqual(toggleLabel(["type::bug", "area::x"], "type::feature"), ["area::x", "type::feature"]);
-  assert.deepEqual(toggleLabel(["type::bug"], "type::bug"), []);
-  assert.deepEqual(toggleLabel(["a", "b"], "c"), ["a", "b", "c"]);
+test("toggleLabel adds labels of one scope as either, and moves a label out of excluded", () => {
+  const none = { labels: [], notLabels: [] };
+  assert.deepEqual(toggleLabel(none, "type::bug"), { labels: ["type::bug"], notLabels: [] });
+  assert.deepEqual(toggleLabel({ labels: ["type::bug"], notLabels: [] }, "type::feature").labels, [
+    "type::bug",
+    "type::feature",
+  ]);
+  assert.deepEqual(toggleLabel({ labels: ["type::bug"], notLabels: [] }, "type::bug").labels, []);
+  assert.deepEqual(toggleLabel({ labels: [], notLabels: ["x"] }, "x"), { labels: ["x"], notLabels: [] });
+});
+
+test("toggleExcluded moves a label out of included and back", () => {
+  assert.deepEqual(toggleExcluded({ labels: ["x", "y"], notLabels: [] }, "x"), {
+    labels: ["y"],
+    notLabels: ["x"],
+  });
+  assert.deepEqual(toggleExcluded({ labels: [], notLabels: ["x"] }, "x"), { labels: [], notLabels: [] });
+});
+
+test("labelChips joins labels of one scope", () => {
+  assert.deepEqual(
+    labelChips(["type::bug", "priority::high", "frontend", "priority::critical"]).map((chip) => chip.text),
+    ["type::bug", "priority::high or ::critical", "frontend"],
+  );
+});
+
+test("sameFilter ignores label order and search whitespace", () => {
+  const a = { ...EMPTY_FILTER, labels: ["a", "b"], search: "x " };
+  assert.equal(sameFilter(a, { ...EMPTY_FILTER, labels: ["b", "a"], search: "x" }), true);
+  assert.equal(sameFilter(a, { ...a, assignee: "me" }), false);
+  assert.equal(sameFilter(a, { ...a, where: { kind: "group", path: "acme" } }), false);
+});
+
+test("builtinViews offers All issues only inside a workspace", () => {
+  assert.deepEqual(builtinViews(false).map((view) => view.id), ["builtin:assigned", "builtin:created"]);
+  assert.equal(builtinViews(true)[0].id, "builtin:all");
+  assert.equal(isBuiltin("builtin:all"), true);
+  assert.equal(isBuiltin("v123"), false);
+});
+
+test("peopleIn counts assignees or authors and filters by query", () => {
+  const issues = [
+    { assignees: ["petra", "tom"], author: "jan" },
+    { assignees: ["petra"], author: "petra" },
+  ];
+  assert.deepEqual(peopleIn(issues, "assignee"), [
+    { username: "petra", count: 2 },
+    { username: "tom", count: 1 },
+  ]);
+  assert.deepEqual(peopleIn(issues, "author", "@pe"), [{ username: "petra", count: 1 }]);
+  assert.equal(typedPerson(" @petra "), "@petra");
+  assert.equal(typedPerson("two words"), null);
+});
+
+test("view set helpers add, move, rename and remove", () => {
+  const view = (id: string) => ({ id, name: id, filter: EMPTY_FILTER });
+  let set = upsertView({ views: [], defaultId: null }, view("a"));
+  set = upsertView(set, view("b"));
+  set = { ...set, defaultId: "a" };
+  assert.deepEqual(moveView(set, "b", -1).views.map((entry) => entry.id), ["b", "a"]);
+  assert.deepEqual(moveView(set, "a", -1), set);
+  assert.equal(upsertView(set, { ...view("a"), name: "A" }).views[0].name, "A");
+  assert.deepEqual(removeView(set, "a"), { views: [view("b")], defaultId: null });
+  assert.equal(uniqueName("a", set.views), "a 2");
+  assert.equal(uniqueName("  ", []), "Untitled view");
+});
+
+test("filterSummary describes the view", () => {
+  const lines = filterSummary(
+    { ...EMPTY_FILTER, where: { kind: "group", path: "acme" }, assignee: "none", notLabels: ["blocked"] },
+    false,
+  );
+  assert.deepEqual(lines, [
+    "In acme/ · Open · sorted by updated",
+    "Assignee Unassigned · Author Anyone",
+    "Labels not blocked",
+  ]);
 });
 
 test("mergeLabels prefers a known color", () => {
@@ -177,6 +262,10 @@ test("groupLabels groups by scope, counts and filters", () => {
   assert.deepEqual(
     groups[1].options.map((option) => [option.short, option.count, option.selected]),
     [["feature", 2, false], ["bug", 0, true]],
+  );
+  assert.deepEqual(
+    groupLabels(labels, issues, [], "", ["needs-design"])[2].options.map((option) => option.excluded),
+    [true],
   );
   assert.deepEqual(groupLabels(labels, issues, [], "BUG").map((group) => group.scope), ["type"]);
 });

@@ -4,6 +4,7 @@ import {
   getIssueRpc,
   gitlabSettings,
   listIssuesRpc,
+  listPlacesRpc,
   loginRpc,
   matchProjectsRpc,
   searchAttachmentsRpc,
@@ -14,6 +15,7 @@ import { normalizeHost } from "./server/remote";
 import {
   getIssue,
   listIssues,
+  listPlaces,
   matchProjects,
   searchAttachments,
   updateIssue,
@@ -33,6 +35,7 @@ export default function contribute(server: PluginServerContext) {
   }
 
   server.handle(listIssuesRpc, async (input) => listIssues(input, await current()));
+  server.handle(listPlacesRpc, async (input) => listPlaces(input, await current()));
   server.handle(getIssueRpc, async (input) => getIssue(input, await current()));
   server.handle(updateIssueRpc, async (input) => updateIssue(input, await current()));
   server.handle(matchProjectsRpc, matchProjects);

@@ -6,9 +6,9 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 
 ## What it does
 
-- **Read issues without leaving Paseo.** The GitLab issues screen lists issues assigned to you or created by you. Click one to read it beside the list: state, assignees, milestone, labels in their GitLab colors, the description and the comments.
+- **Read issues without leaving Paseo.** The GitLab issues screen lists issues assigned to you, created by you, or everyone's in a group or project. Click one to read it beside the list: state, assignees, milestone, labels in their GitLab colors, the description and the comments.
 - **Board with drag and drop.** Switch a list to Board. Columns come from a scoped label such as `workflow::`, the state, the assignee or the milestone. Dragging a card writes the change to GitLab, with Undo. Optional swimlanes by assignee or milestone.
-- **Filter by label.** The Labels menu groups scoped labels (`type::bug`) by scope and allows one per scope, as GitLab does. Clicking a label on an issue filters by it too.
+- **Filters and saved views.** Filter by group or project, assignee, author and labels. Include or exclude a label; two labels of one scope (`priority::high`, `priority::critical`) mean either. Clicking a label on an issue filters by it too. Save the filters as a view tab and pick the one that opens by default.
 - **Send an issue to an agent.** "Send to agent…" starts a new agent or sends the issue to a chat that is already open. The agent gets the issue with its comments.
 - **Work on the right project.** The plugin matches the issue's GitLab project to your local projects by Git remote. When nothing matches, it asks instead of guessing.
 - **Issues next to your code.** In a workspace, the GitLab issues panel lists the issues of that repository and opens each one in a tab beside the chat.
@@ -63,7 +63,9 @@ Screenshots in `assets/` come from a demo daemon with made-up data, see [demo/RE
 | --- | --- | --- |
 | `index.client.tsx`, `client/` | Paseo app | Screen, workspace panels, send dialog, settings, attachment source |
 | `client/board.tsx` | Paseo app | Board view, drag and drop, Move menu |
-| `client/logic.ts` | Paseo app | Pure helpers (model search, label filter, board columns and moves, relative time), importable from Node tests |
+| `client/filter-menus.tsx` | Paseo app | View tabs, In / Assignee / Author / Labels menus, Save view |
+| `client/logic.ts` | Paseo app | Pure helpers (model search, filters and saved views, board columns and moves, relative time), importable from Node tests |
+| `server/filter.ts` | Daemon | Filter → GitLab query: people, label requests, merge, excluded labels |
 | `index.server.ts`, `server/` | Daemon | `glab api` reads and issue updates, Git remote parsing, project matching |
 | `shared/gitlab.ts` | Both | RPC contracts, settings schema |
 | `demo/` | — | Fake `glab` and steps for listing screenshots |
