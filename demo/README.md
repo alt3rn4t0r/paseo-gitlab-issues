@@ -65,10 +65,12 @@
 
 ## Screenshots
 
-- `assets/issue-details.png` — 2026-12-15
-  - the screen, `bug` filter active, #142 selected
-- `assets/label-filter.png` — 2026-12-15
-  - same state, Labels menu open
+- `assets/issue-details.png` — 2026-12-17
+  - the screen, saved view "Team bugs" active, #142 selected
+  - view: In `acme/`, Assignee Anyone, label `bug`
+- `assets/label-filter.png` — 2026-12-17
+  - same view, Labels menu open
+  - `priority::high` or `::critical` included, `docs` excluded
 - `assets/issue-beside-chat.png` — 2026-12-07, detail panel unchanged
   - workspace `main` in `storefront`
   - empty New Agent on the left, #142 on the right
@@ -77,8 +79,8 @@
 - `assets/send-to-agent.png` — 2026-12-15
   - "Send to agent…" dialog over #142
 - `assets/login.png` — from 2026-12-03, the form is unchanged
-- `assets/board.png` — 2026-12-16
-  - board of `storefront`, sidebar collapsed
+- `assets/board.png` — 2026-12-17
+  - board of `storefront`, sidebar collapsed, pane maximized
 - `assets/promo/*.png` — 2026-12-16
   - Store card + listing images, 2000×1250
   - source: `demo/promo/index.html`, shots in `demo/promo/shots/`

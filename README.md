@@ -2,7 +2,7 @@
 
 A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo and hands them to an agent. Works with gitlab.com and self-managed GitLab.
 
-![GitLab issues screen: the issue list on the left, the selected issue with labels, description and comments on the right](assets/issue-details.png)
+![GitLab issues screen: saved view tabs and filters above the issue list, the selected issue with labels, description and comments on the right](assets/issue-details.png)
 
 ## What it does
 
@@ -16,7 +16,7 @@ A [Paseo](https://paseo.sh) plugin that shows your GitLab issues inside Paseo an
 
 ![Board grouped by workflow:: labels: no workflow, ready, in progress, in review, and a collapsed Closed column](assets/board.png)
 
-![Labels menu: scoped labels grouped by scope, one per scope, the bug filter active](assets/label-filter.png)
+![Labels menu: high or critical priority included, labels grouped by scope, a minus button per label to exclude it](assets/label-filter.png)
 
 ![Workspace with an agent chat on the left and GitLab issue #142 open in a tab beside it](assets/issue-beside-chat.png)
 
